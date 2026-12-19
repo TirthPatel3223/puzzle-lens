@@ -25,11 +25,6 @@ export function signedDistance(p: Plane, x: Vec3): number {
   return dot(p.n, x) - p.d;
 }
 
-/** Move the boundary plane inward (towards the inside of the half-space) by `delta`. */
-export function insetPlane(p: Plane, delta: number): Plane {
-  return { n: p.n, d: p.d - delta };
-}
-
 export function samePlane(a: Plane, b: Plane, eps = 1e-9): boolean {
   return (
     Math.abs(a.n[0] - b.n[0]) < eps &&

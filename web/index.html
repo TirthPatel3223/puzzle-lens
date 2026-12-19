@@ -4,10 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Puzzle Lens</title>
-    <meta name="description" content="Read a twisty puzzle (Maltese Gear Cube, Tangram Cube Extreme) from photos, check it on a 3D model, and follow the solver's solution move by move." />
+    <meta name="description" content="Read a twisty puzzle (Maltese Gear Cube, Tangram Cube Extreme, Curvy Copter Plus) from photos, check it on a 3D model, and follow the solver's solution move by move." />
     <meta name="theme-color" content="#f8f9fc" />
     <script>
-      // Apply the saved theme before first paint (light unless dark was chosen), as on the 3D simulator site.
       (function () {
         var t = 'light';
         try {
@@ -28,11 +27,9 @@
         <nav class="steps" id="steps" aria-label="Steps"></nav>
         <main class="work" id="work"></main>
       </div>
-      <!-- The side panel sits left of the work area (grid areas in app.css); drag this to resize it. -->
-      <div class="resizer" id="panel-resizer" role="separator" aria-orientation="vertical" aria-controls="panel" aria-label="Resize the side panel" title="Drag to resize the panel (double-click to reset)" tabindex="0"></div>
       <aside class="panel" id="panel"></aside>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-    <script type="module" src="/src/app/main.ts"></script>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

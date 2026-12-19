@@ -26,13 +26,10 @@ export const FACE_NORMAL: Readonly<Record<Face, Vec3>> = {
 };
 
 /** Coordinate axis (0 = x, 1 = y, 2 = z) a face's normal lies on. */
-export const FACE_AXIS: Readonly<Record<Face, 0 | 1 | 2>> = { R: 0, L: 0, U: 1, D: 1, F: 2, B: 2 };
-
-/** Ring names by axis: M ⟂ x, E ⟂ y, S ⟂ z. */
-export const RING_NAME = ['M', 'E', 'S'] as const;
+const FACE_AXIS: Readonly<Record<Face, 0 | 1 | 2>> = { R: 0, L: 0, U: 1, D: 1, F: 2, B: 2 };
 
 /** Gear axes lie 22.5° from their face's normal, towards a neighbouring face (forced by symmetry). */
-export const GEAR_TILT = Math.PI / 8;
+const GEAR_TILT = Math.PI / 8;
 
 const AXES: readonly Vec3[] = [
   [1, 0, 0],
@@ -50,18 +47,18 @@ export function faceOf(v: Vec3): Face | null {
 }
 
 /** Rotation whose columns are the given orthonormal x, y, z (maps local coordinates to the model frame). */
-export function frameFromColumns(x: Vec3, y: Vec3, z: Vec3): Mat3 {
+function frameFromColumns(x: Vec3, y: Vec3, z: Vec3): Mat3 {
   return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
 }
 
-export interface CornerSlot {
+interface CornerSlot {
   readonly name: string;
   /** Sign vector, e.g. (1, 1, 1) for UFR. */
   readonly dir: Vec3;
   readonly faces: readonly Face[];
 }
 
-export interface RadialSlot {
+interface RadialSlot {
   readonly kind: 'centre' | 'edge';
   /** "F" for a centre slot, "UF" for an edge slot. */
   readonly name: string;
@@ -78,7 +75,7 @@ export interface RadialSlot {
   readonly rings: readonly (0 | 1 | 2)[];
 }
 
-export interface GearSlot {
+interface GearSlot {
   /** e.g. "Fr": on the F face, on the side towards R. */
   readonly name: string;
   /** Face the gear sits on (its colour when solved). */

@@ -1,6 +1,6 @@
 import type { Stage } from './scene';
 
-export interface GestureHandlers {
+interface GestureHandlers {
   /** A click or tap that did not turn into a drag. `alternate` = right button or Shift held. */
   onTap(clientX: number, clientY: number, alternate: boolean): void;
   /** The user started rotating or zooming (hide hover feedback). */

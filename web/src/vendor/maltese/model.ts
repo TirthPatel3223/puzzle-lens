@@ -4,7 +4,7 @@ import { CENTRE_SLOT_COUNT, CORNER_SLOTS, type Face, GEAR_SLOTS, RADIAL_SLOTS, f
 
 export type PieceKind = 'corner' | 'centre' | 'edge' | 'gear';
 
-export interface MaltesePiece {
+interface MaltesePiece {
   readonly id: number;
   readonly kind: PieceKind;
   /** Name of the home slot, e.g. "UFR", "F", "UF", "Fr". */
@@ -67,5 +67,3 @@ function buildPieces(): MaltesePiece[] {
 
 /** All 50 pieces: 8 corners (ids 0-7), 6 centres (8-13), 12 edges (14-25), 24 gears (26-49). */
 export const PIECES: readonly MaltesePiece[] = buildPieces();
-
-export const PIECE_COUNT = PIECES.length;

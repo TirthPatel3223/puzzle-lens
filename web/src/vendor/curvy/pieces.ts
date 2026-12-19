@@ -19,7 +19,7 @@ import { CURVY_VARIANTS, type CurvyVariantDef, type CurvyVariantId } from './var
 export type PieceKind = 'edge' | 'corner' | 'xpiece' | 'petal' | 'triangle';
 
 /** One of the 3 (Curvy Copter) or 4 (Plus) distinct piece shapes, in its standard position. */
-export interface Shape {
+interface Shape {
   readonly kind: PieceKind;
   readonly constraints: readonly Constraint[];
   /** Faces carrying a sticker, in the shape's own frame. */
@@ -36,7 +36,7 @@ export interface Sticker {
   readonly color: CubeFace;
 }
 
-export interface CurvyPiece {
+interface CurvyPiece {
   readonly id: number;
   readonly kind: PieceKind;
   readonly shape: number;
@@ -101,7 +101,7 @@ function shapeDefs(splitX: boolean): Array<Omit<Shape, 'samples' | 'coneAxes'>> 
 const R90X: Mat3 = [1, 0, 0, 0, 0, -1, 0, 1, 0];
 const R90Y: Mat3 = [0, 0, 1, 0, 1, 0, -1, 0, 0];
 /** The 24 rotations of the cube. */
-export const CUBE_ROTATIONS: readonly Mat3[] = generateGroup([R90X, R90Y]).elements;
+const CUBE_ROTATIONS: readonly Mat3[] = generateGroup([R90X, R90Y]).elements;
 
 function slotOf(kind: PieceKind, g: Mat3): string {
   const corner = cornerName(mat3Vec(g, UFR));

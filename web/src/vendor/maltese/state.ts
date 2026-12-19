@@ -1,22 +1,10 @@
 import { type Mat3, mat3Mul } from '../puzzle/vec';
-import { CENTRE_SLOT_COUNT, CORNER_SLOTS, FACES, type Face, GEAR_SLOTS, RADIAL_SLOTS, RZ, inFaceLayer, inRingOf } from './geometry';
+import { CORNER_SLOTS, type Face, GEAR_SLOTS, RADIAL_SLOTS, RZ, inFaceLayer, inRingOf } from './geometry';
 import { CORNER_SLOT_OF_ORI, CUBE_GROUP, PIECES } from './model';
 import { quarterTable, wholeCubeTable } from './moves';
 import type { Move } from './notation';
 
-/** How far the puzzle is from a cube, piece by piece. */
-export interface ShapeReport {
-  /** Edges standing in centre slots (≈ 11 mm proud). */
-  readonly edgesProud: number;
-  /** Centres sitting in edge slots (deep in the bevel). */
-  readonly centresSunk: number;
-  /** Edges in edge slots but turned 90° (ridge across the cube edge; slightly proud). */
-  readonly edgesRotated: number;
-  /** Gears not at their flush quarter (tilted 31° or 45°). */
-  readonly gearsTilted: number;
-}
-
-export interface MovingParts {
+interface MovingParts {
   /** Pieces that turn 90° with the face. */
   readonly layer: number[];
   /** Pieces of the middle ring that follow 45° (gears also spin). */
@@ -58,25 +46,6 @@ export class MalteseState {
       throw new Error(`fromPoses needs ${PIECES.length} slots and orientations`);
     }
     return new MalteseState(Int8Array.from(slot), Int8Array.from(ori));
-  }
-
-  /** Why these poses cannot be a real arrangement (two pieces in one slot, a value out of range). Empty when fine. */
-  poseProblems(): string[] {
-    const out: string[] = [];
-    const seen = { corner: new Set<number>(), radial: new Set<number>(), gear: new Set<number>() };
-    for (const p of PIECES) {
-      const s = this.slot[p.id];
-      const o = this.ori[p.id];
-      const group = p.kind === 'corner' ? 'corner' : p.kind === 'gear' ? 'gear' : 'radial';
-      const count = group === 'corner' ? CORNER_SLOTS.length : group === 'gear' ? GEAR_SLOTS.length : RADIAL_SLOTS.length;
-      if (s < 0 || s >= count) out.push(`${p.kind} ${p.name}: slot ${s} does not exist`);
-      else if (seen[group].has(s)) out.push(`${p.kind} ${p.name}: its slot already holds another piece`);
-      seen[group].add(s);
-      if (p.kind === 'corner') {
-        if (o < 0 || o >= CUBE_GROUP.size || CORNER_SLOT_OF_ORI[o] !== s) out.push(`corner ${p.name}: orientation ${o} does not put it in slot ${s}`);
-      } else if (o < 0 || o > 3) out.push(`${p.kind} ${p.name}: quarter turn ${o} is not 0-3`);
-    }
-    return out;
   }
 
   /** The same arrangement after turning the whole puzzle by CUBE_GROUP element `rot` (Cube Scanner addition). */
@@ -122,10 +91,6 @@ export class MalteseState {
     for (let q = 0; q < Math.abs(move.amount); q++) this.applyQuarter(move.face, dir);
   }
 
-  applyAll(moves: readonly Move[]): void {
-    for (const m of moves) this.apply(m);
-  }
-
   /** Rotation taking the piece's prototype (built in its slot frame / the UFR position) to where it is now. */
   matrix(id: number): Mat3 {
     const p = PIECES[id];
@@ -149,32 +114,6 @@ export class MalteseState {
       else if (p.kind !== 'corner' && inRingOf(dir, face)) ring.push(p.id);
     }
     return { layer, ring };
-  }
-
-  shapeReport(): ShapeReport {
-    let edgesProud = 0;
-    let centresSunk = 0;
-    let edgesRotated = 0;
-    let gearsTilted = 0;
-    for (const p of PIECES) {
-      const s = this.slot[p.id];
-      const k = this.ori[p.id];
-      if (p.kind === 'edge') {
-        if (s < CENTRE_SLOT_COUNT) edgesProud++;
-        else if (k % 2 === 1) edgesRotated++;
-      } else if (p.kind === 'centre') {
-        if (s >= CENTRE_SLOT_COUNT) centresSunk++;
-      } else if (p.kind === 'gear') {
-        if (k !== 0) gearsTilted++;
-      }
-    }
-    return { edgesProud, centresSunk, edgesRotated, gearsTilted };
-  }
-
-  /** Every piece flush: centres and edges in their own kind of slot, edges not turned 90°, gears flat. */
-  isCubeShape(): boolean {
-    const r = this.shapeReport();
-    return r.edgesProud + r.centresSunk + r.edgesRotated + r.gearsTilted === 0;
   }
 
   /**
@@ -202,16 +141,5 @@ export class MalteseState {
     }
     return true;
   }
-
-  /** Exact identity of the arrangement (for tests and caching). */
-  key(): string {
-    return `${Array.from(this.slot).join(',')}|${Array.from(this.ori).join(',')}`;
-  }
-
-  equals(other: MalteseState): boolean {
-    return this.key() === other.key();
-  }
 }
 
-/** Faces in display order (for buttons and keys). */
-export const TURN_FACES: readonly Face[] = FACES;

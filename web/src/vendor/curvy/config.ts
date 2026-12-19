@@ -13,10 +13,10 @@
 export const CUT_TILT_DEG = 32;
 
 /** Edge length of the real puzzle (TwistyPuzzles museum: 57 mm; the Plus is "the same size"). */
-export const EDGE_MM = 57;
+const EDGE_MM = 57;
 
 /** Model units per millimetre. */
-export const MM = 2 / EDGE_MM;
+const MM = 2 / EDGE_MM;
 
 /**
  * Radius of the fixed central core. Every cut cone's apex is 0.265 from the centre; only the edge
@@ -42,8 +42,6 @@ export const EDGE_TIP_DEPTH = 0.5;
  */
 export const EXACT_TOL = 1e-6;
 export const OVERLAP_TOL = 0.3 * MM;
-/** Angular step of the swept-collision check along a turn. */
-export const SWEEP_STEP_DEG = 2;
 
 /** Spacing of the surface sample points used for legality checks (units). */
 export const SAMPLE_SPACING = 0.025;

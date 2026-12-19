@@ -18,7 +18,7 @@ export interface Move {
 }
 
 /** A moving region { x : n·x > d } (n unit). */
-export interface Region {
+interface Region {
   readonly n: Vec3;
   readonly d: number;
 }
@@ -135,44 +135,4 @@ export function parseAlgorithm(text: string, variant: VariantDef): ParseResult {
     i += m[0].length;
   }
   return { ok: true, moves };
-}
-
-/** Small, fast, seedable PRNG (mulberry32). Returns floats in [0, 1). */
-export function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/**
- * Random-move scramble: each round turns the corner layers (U^a D^b, not both zero)
- * and then performs a flip different from the previous one.
- */
-export function generateScramble(variant: VariantDef, rng: () => number, rounds = 20): Move[] {
-  const order = variant.cornerOrder;
-  const amounts: number[] = [];
-  for (let a = -Math.floor((order - 1) / 2); a <= Math.floor(order / 2); a++) amounts.push(a);
-  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rng() * xs.length)];
-  const moves: Move[] = [];
-  let prevFlip: Axis | null = null;
-  for (let r = 0; r < rounds; r++) {
-    let a = 0;
-    let b = 0;
-    while (a === 0 && b === 0) {
-      a = pick(amounts);
-      b = pick(amounts);
-    }
-    if (a !== 0) moves.push({ axis: 'U', amount: a });
-    if (b !== 0) moves.push({ axis: 'D', amount: b });
-    const flips = (['F', 'R', 'L'] as const).filter((f) => f !== prevFlip);
-    const f = pick(flips);
-    moves.push({ axis: f, amount: 1 });
-    prevFlip = f;
-  }
-  return moves;
 }

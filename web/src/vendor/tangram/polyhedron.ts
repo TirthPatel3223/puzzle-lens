@@ -1,7 +1,7 @@
 import { type Plane, samePlane, signedDistance } from './planes';
 import { type Vec3, add, cross, dot, length, normalize, scale, solve3, sub } from '../puzzle/vec';
 
-export interface PolyFace {
+interface PolyFace {
   /** The bounding half-space this face lies on (outward normal = plane.n). */
   readonly plane: Plane;
   /** Index of the plane in the polyhedron's input plane list. */
@@ -87,41 +87,8 @@ export function polyhedronFromPlanes(input: readonly Plane[], minVolume = 1e-10)
   return { planes, vertices, faces, volume, centroid: [cx / volume, cy / volume, cz / volume] };
 }
 
-/**
- * Cross-section of a convex polyhedron with the plane plane.n·x = plane.d, as a convex polygon
- * ordered counter-clockwise around plane.n (null if the plane misses the solid).
- */
-export function slicePolyhedron(poly: ConvexPolyhedron, plane: Plane): Vec3[] | null {
-  const pts: Vec3[] = [];
-  const add1 = (p: Vec3) => {
-    if (!pts.some((q) => length(sub(q, p)) < ON_PLANE)) pts.push(p);
-  };
-  for (const f of poly.faces) {
-    for (let i = 0; i < f.verts.length; i++) {
-      const a = poly.vertices[f.verts[i]];
-      const b = poly.vertices[f.verts[(i + 1) % f.verts.length]];
-      const da = signedDistance(plane, a);
-      const db = signedDistance(plane, b);
-      if (Math.abs(da) < ON_PLANE) add1(a);
-      if ((da < -ON_PLANE && db > ON_PLANE) || (da > ON_PLANE && db < -ON_PLANE)) {
-        const t = da / (da - db);
-        add1([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
-      }
-    }
-  }
-  if (pts.length < 3) return null;
-  const center = scale(pts.reduce((acc, p) => add(acc, p), [0, 0, 0] as Vec3), 1 / pts.length);
-  const ref = Math.abs(plane.n[0]) < 0.9 ? ([1, 0, 0] as Vec3) : ([0, 1, 0] as Vec3);
-  const u = normalize(cross(ref, plane.n));
-  const w = cross(plane.n, u);
-  return pts
-    .map((p) => ({ p, a: Math.atan2(dot(sub(p, center), w), dot(sub(p, center), u)) }))
-    .sort((x, y) => x.a - y.a)
-    .map(({ p }) => p);
-}
-
 /** Area of a planar polygon with the given (unit) normal. */
-export function polygonArea(points: readonly Vec3[], normal: Vec3): number {
+function polygonArea(points: readonly Vec3[], normal: Vec3): number {
   let acc: Vec3 = [0, 0, 0];
   for (let i = 0; i < points.length; i++) {
     acc = add(acc, cross(points[i], points[(i + 1) % points.length]));

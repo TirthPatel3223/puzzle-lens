@@ -16,13 +16,13 @@ import { CUBE_GROUP } from './model';
  * each pose (slot, k) to (slot', k + dk). The tables below are built once by matching rotated frames.
  */
 
-export interface SlotStep {
+interface SlotStep {
   readonly to: number;
   /** Change of the pose's quarter-turn count k (0-3). */
   readonly dk: number;
 }
 
-export interface QuarterTable {
+interface QuarterTable {
   readonly face: Face;
   /** +1 = clockwise seen from outside the face, -1 = anticlockwise. */
   readonly dir: 1 | -1;
@@ -44,17 +44,6 @@ export const QUARTER = -Math.PI / 2;
 export const RING_RATIO = 0.5;
 /** Ring gears spin this many quarter turns (about their outward axis) per clockwise face quarter turn. */
 export const GEAR_SPIN_PER_QUARTER = 3;
-
-/**
- * How far through its spin a ring gear is (in face quarter turns; multiply by GEAR_SPIN_PER_QUARTER
- * for gear quarter turns) when the move has progressed `p` quarter turns.
- * The spin is uniform: it starts as the face starts to turn and finishes with it, so a gear is always
- * exactly as far through its 270° as the face is through its quarter turn. (The real puzzle's gears
- * dwell and then click into place, but the user prefers the smooth version.)
- */
-export function gearSpinProgress(p: number): number {
-  return p;
-}
 
 function roundMat(m: Mat3): Mat3 {
   return m.map((x) => Math.round(x)) as unknown as Mat3;
@@ -91,7 +80,7 @@ function buildTable(face: Face, dir: 1 | -1): QuarterTable {
 }
 
 /** Where a whole-cube rotation carries every radial and gear pose (Cube Scanner addition). */
-export interface WholeCubeTable {
+interface WholeCubeTable {
   /** CUBE_GROUP index of the rotation. */
   readonly rot: number;
   readonly radial: readonly SlotStep[];

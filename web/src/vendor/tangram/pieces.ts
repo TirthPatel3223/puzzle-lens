@@ -22,7 +22,7 @@ export const FACE_NORMALS: Readonly<Record<FaceId, Vec3>> = {
   '-z': [0, 0, -1],
 };
 
-export interface StickerDef {
+interface StickerDef {
   /** Cube face the sticker sits on in the solved state (determines its colour). */
   readonly face: FaceId;
   /** Polygon on the cube surface, counter-clockwise seen from outside. */
@@ -41,7 +41,7 @@ export interface PieceDef {
 }
 
 /** Which cube face a bounding plane lies on, if any. */
-export function cubeFaceOf(plane: Plane, eps = 1e-9): FaceId | null {
+function cubeFaceOf(plane: Plane, eps = 1e-9): FaceId | null {
   if (Math.abs(plane.d - 1) > eps) return null;
   for (const id of FACE_IDS) {
     const n = FACE_NORMALS[id];

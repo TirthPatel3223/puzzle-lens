@@ -1,4 +1,4 @@
-import { IDENTITY3, type Mat3, type Vec3, cross, dot, mat3Mul } from '../puzzle/vec';
+import { IDENTITY3, type Mat3, type Vec3, mat3Mul } from '../puzzle/vec';
 
 /**
  * Piece orientations as interned ids.
@@ -60,23 +60,6 @@ export class OrientationTable {
   }
 }
 
-const S8 = (2 * Math.SQRT2) / 3; // sin(arccos(1/3))
-
-/**
- * Cosine and sine of a turn angle, exact for the puzzle's special angles (half turns and the two
- * jumble angles), so their matrices come out exactly rational.
- */
-export function cosSin(angle: number): [number, number] {
-  const a = Math.abs(angle);
-  const sign = angle < 0 ? -1 : 1;
-  const near = (x: number) => Math.abs(a - x) < 1e-12;
-  if (near(Math.PI)) return [-1, 0];
-  if (near(Math.acos(1 / 3))) return [1 / 3, sign * S8];
-  if (near(Math.PI - Math.acos(1 / 3))) return [-1 / 3, sign * S8];
-  if (near(0)) return [1, 0];
-  return [Math.cos(angle), Math.sin(angle)];
-}
-
 /** Right-handed rotation about the unit axis a with the given cosine and sine (Rodrigues). */
 export function rotation(a: Vec3, c: number, s: number): Mat3 {
   const [x, y, z] = a;
@@ -86,26 +69,4 @@ export function rotation(a: Vec3, c: number, s: number): Mat3 {
     t * x * y + s * z, t * y * y + c, t * y * z - s * x,
     t * x * z - s * y, t * y * z + s * x, t * z * z + c,
   ];
-}
-
-export function rotationByAngle(a: Vec3, angle: number): Mat3 {
-  const [c, s] = cosSin(angle);
-  return rotation(a, c, s);
-}
-
-/**
- * The turn about unit axis a that carries direction `from` onto direction `to`, which must make
- * the same angle with a. Cosine and sine come straight from the vectors, so the result is as exact
- * as the inputs. Returns null when `from` lies on the axis.
- */
-export function aligningTurn(a: Vec3, from: Vec3, to: Vec3): { angle: number; c: number; s: number } | null {
-  const fa = dot(from, a);
-  const ta = dot(to, a);
-  const fp: Vec3 = [from[0] - fa * a[0], from[1] - fa * a[1], from[2] - fa * a[2]];
-  const tp: Vec3 = [to[0] - ta * a[0], to[1] - ta * a[1], to[2] - ta * a[2]];
-  const n2 = dot(fp, fp);
-  if (n2 < 1e-12) return null;
-  const c = dot(fp, tp) / n2;
-  const s = dot(a, cross(fp, tp)) / n2;
-  return { angle: Math.atan2(s, c), c, s };
 }

@@ -1,4 +1,4 @@
-import { type Vec3, dot } from '../puzzle/vec';
+import type { Vec3 } from '../puzzle/vec';
 import { CORE_R, EDGE_TIP_DEPTH, EDGE_TIP_R } from './config';
 import { APEX, COS_A, type Constraint, SIN_A, constraintValue, perpBasis } from './geometry';
 
@@ -133,18 +133,4 @@ export function sampleShape(cons: readonly Constraint[], spacing: number): Shape
     radius = Math.max(radius, Math.sqrt(dx * dx + dy * dy + dz * dz));
   }
   return { pts, count, center, radius };
-}
-
-/** Centroid direction helper used to name slots: the mean sample point. */
-export function sampleCentroid(s: ShapeSamples): Vec3 {
-  return s.center;
-}
-
-/** Signed distance of a sample cloud's farthest point along a direction (for tests/debug). */
-export function extent(s: ShapeSamples, dir: Vec3): number {
-  let best = -Infinity;
-  for (let i = 0; i < s.count; i++) {
-    best = Math.max(best, dot([s.pts[3 * i], s.pts[3 * i + 1], s.pts[3 * i + 2]], dir));
-  }
-  return best;
 }

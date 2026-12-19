@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cube-scanner"
 version = "0.1.0"
-description = "Read a twisty puzzle from photos, check it on a 3D model, solve it (Maltese Gear Cube, Tangram Cube Extreme)."
+description = "Read a twisty puzzle from photos, check it on a 3D model, solve it (Maltese Gear Cube, Tangram Cube Extreme, Curvy Copter Plus)."
 license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = [

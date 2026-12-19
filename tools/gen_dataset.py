@@ -6,10 +6,14 @@ labels come from the engine state, so they are exact.
 
     Maltese Gear Cube      one face seen roughly face-on per picture; a scan is six pictures
     Tangram Cube Extreme   one face seen roughly face-on per picture, in any shape; a scan is six
+    Curvy Copter Plus      one face seen roughly face-on per picture, cube-shaped or jumbled; a scan is six.
+                           Its states come from a pool the solver's legality oracle makes once per folder
+                           (<out>/states.bin, tools/curvy_states.py; needs python tools/import_ladder.py --puzzle curvy)
 
     python tools/gen_dataset.py --puzzle maltese --out D:/cube_data/synth/v1 --count 40000
     python tools/gen_dataset.py --puzzle tangram --out D:/cube_data/tangram/v1/train --count 60000
     python tools/gen_dataset.py --puzzle tangram --out ... --count 200 --headed     # watch it work
+    python tools/gen_dataset.py --puzzle curvy --out D:/cube_data/curvy/v1/train --count 60000
 
 Writes  <out>/images/000123.jpg  and one line per picture in  <out>/meta.jsonl.
 It can be stopped and started again: pictures already there are skipped.
@@ -66,8 +70,22 @@ def start_dev_server(port: int) -> tuple[subprocess.Popen | None, str]:
     raise RuntimeError("the Vite dev server did not come up")
 
 
-PUZZLES = {"maltese": "maltese-gear-cube", "tangram": "tangram-cube-extreme"}
-SHOTS_PER_SCAN = {"maltese": 6, "tangram": 6}
+PUZZLES = {"maltese": "maltese-gear-cube", "tangram": "tangram-cube-extreme", "curvy": "curvy-copter-plus"}
+SHOTS_PER_SCAN = {"maltese": 6, "tangram": 6, "curvy": 6}
+
+
+def curvy_pool(out: Path, args: argparse.Namespace) -> bytes:
+    """The folder's pool of Curvy Copter Plus states, made the first time (its own seed: train, val and scans differ)."""
+    path = out / "states.bin"
+    if not path.exists():
+        sys.path.insert(0, str(ROOT / "tools"))
+        from curvy_states import make_pool, parse_mix, save
+
+        n = min(40000, max(4000, args.count))
+        print(f"making {n} Curvy Copter Plus states with the solver's oracle -> {path}", flush=True)
+        states, kinds = make_pool(n, seed=args.start_seed + 1, device=args.states_device, log=lambda m: None, mix=parse_mix(args.states_mix))
+        save(path, states, kinds)
+    return path.read_bytes()
 
 
 async def generate(args: argparse.Namespace, url: str) -> None:
@@ -123,6 +141,13 @@ async def generate(args: argparse.Namespace, url: str) -> None:
         browser = await p.chromium.launch(channel=args.channel, headless=not args.headed, args=chrome_args)
         context = await browser.new_context(viewport={"width": 1000, "height": 1000})
         await context.expose_function("__save", save)
+        if args.puzzle == "curvy":
+            pool_b64 = base64.b64encode(curvy_pool(out, args)).decode("ascii")
+
+            async def states() -> str:
+                return pool_b64
+
+            await context.expose_function("__curvyStates", states)
 
         async def tab(index: int) -> None:
             page = await context.new_page()
@@ -132,6 +157,8 @@ async def generate(args: argparse.Namespace, url: str) -> None:
             info = await page.evaluate("() => window.datagen.ready")
             if info.get("puzzle", "maltese-gear-cube") != PUZZLES[args.puzzle] or info.get("shotsPerScan", 6) != shots:
                 raise RuntimeError(f"the page renders {info.get('puzzle')}, not {PUZZLES[args.puzzle]}: rebuild or restart the dev server")
+            if args.puzzle == "curvy" and not info.get("states"):
+                raise RuntimeError("the page did not get the state pool")
             if index == 0:
                 print(f"  renderer: {info['renderer']}", flush=True)
                 if "swiftshader" in info["renderer"].lower():
@@ -169,6 +196,8 @@ def main() -> None:
                     help="share of puzzles stickered another way (a random colour layout; labels are the colours shown), e.g. 0.5")
     ap.add_argument("--wide-shades", action="store_true",
                     help="vary sticker shades more from puzzle to puzzle (reds towards orange, oranges towards red)")
+    ap.add_argument("--states-mix", help='Curvy Copter Plus: shares of the state kinds in a new pool, e.g. "twisted=1" (tools/curvy_states.py --mix)')
+    ap.add_argument("--states-device", default="cpu", help="where the Curvy Copter Plus state pool is made (cpu or cuda)")
     ap.add_argument("--discrete-gpu", action="store_true",
                     help="ask Chrome for the discrete GPU on a laptop with two (leave off while a model is training on it)")
     args = ap.parse_args()

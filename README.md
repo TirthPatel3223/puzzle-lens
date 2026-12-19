@@ -28,8 +28,9 @@ Everything runs on your own machine: a small Python server (vision, decoders, so
 |---|---|---|---|
 | **Maltese Gear Cube** (Meffert's) | ≈ 4.5 × 10⁵⁸ | Trained: **99.5%** of synthetic scans exactly right | Ladder solver: a verified solution in about 10–20 s |
 | **Tangram Cube Extreme** (DaYan) | 4.75 × 10²⁸ | Trained (v1, experimental): about 67% of synthetic scans exactly right; mistakes can be fixed by hand in the app | Ladder solver: about 90 moves in about 5 s |
+| **Curvy Copter Plus** (Meffert's) | jumbles: over 10¹⁰ shapes | Trained (v1, experimental): about 74% of synthetic scans exactly right (81% cube-shaped, 72% jumbled) | Shape walk + ladder: about 80–180 moves in 4–10 s |
 
-The Tangram Cube Extreme changes shape as you turn it, and the scanner reads it in any shape.
+The Tangram Cube Extreme changes shape as you turn it, and the Curvy Copter Plus jumbles. The scanner reads both in any shape.
 
 ## Contents
 
@@ -39,6 +40,7 @@ The Tangram Cube Extreme changes shape as you turn it, and the scanner reads it 
 - [Using the app](#using-the-app)
 - [Under the hood: Maltese Gear Cube](#under-the-hood-maltese-gear-cube)
 - [Under the hood: Tangram Cube Extreme](#under-the-hood-tangram-cube-extreme)
+- [Under the hood: Curvy Copter Plus](#under-the-hood-curvy-copter-plus)
 - [Results](#results)
 - [Command line and HTTP API](#command-line-and-http-api)
 - [Training your own models](#training-your-own-models)
@@ -113,6 +115,8 @@ python -m zipfile -e ladder-tangram.zip .
 | `ladder-maltese.zip` | 290 MB | ~540 MB | `data/ladders/learned_r7/` |
 | `ladder-tangram.zip` | 251 MB | ~330 MB | `data/ladders/tangram_extreme/learned_r7/` |
 
+The Curvy Copter Plus's networks (`data/checkpoints/curvy/`) and solver (`data/ladders/curvy_plus/`, about 420 MB) are not in the release yet: build or copy them as in Option B (`python tools/import_ladder.py --puzzle curvy` copies the solver from a Cube_Solving_Pipeline and a Cube_Modeling checkout next to this one).
+
 **Option B: build them yourself.** See [Training your own models](#training-your-own-models) and [Building the solver ladders](#building-the-solver-ladders).
 
 ### 3. Run
@@ -151,7 +155,7 @@ The app has three steps: **Photos → Check → Solve**. The side panel is on th
 There are two other ways in:
 
 - **Practice with a known scramble.** The app gives you a scramble to apply to a solved cube before you take the photos. Because the true state is known, the app can grade the scan, and you can keep the photos as labelled real data.
-- **Paste a state** you already have (the Maltese solver's 144-entry array, or a Tangram move sequence).
+- **Paste a state** you already have (the Maltese solver's 144-entry array, a Tangram move sequence, or a Curvy Copter Plus pose list).
 
 ### 2. Check
 
@@ -201,6 +205,21 @@ The app uses the simulator's notation (`U U2 U3 U2' U' D … F R L`). `U` and `D
 | L | the edge with the red-green middle piece |
 
 These are the model's colours. For a cube stickered another way, the app gives them in that cube's colours (on a DaYan cube, the `U` corner is red-yellow-blue).
+
+</details>
+
+<details>
+<summary><b>Curvy Copter Plus notation</b></summary>
+
+The app uses the TwistyPuzzles forum notation for jumbling copters, as the 3D simulator does. Hold the puzzle **white on top, green in front**. Each of the 12 edges is named by the two faces it lies between (`UF`, `UR`, … `DL`), and the edge pieces never leave their places, however jumbled the puzzle is, so the names always find the right edge.
+
+| Move | Turn |
+|---|---|
+| `UF` | that edge half a turn (180°) |
+| `UF+` | that edge clockwise, seen from outside looking at the edge, to its next stop (70.5° or 109.5°, where other cuts line up) |
+| `UF-` | the same, anticlockwise |
+
+A solution starts with the moves that bring a jumbled puzzle back to the cube shape, then solves the cube shape with half turns and jumbling loops that come back flush.
 
 </details>
 
@@ -284,6 +303,47 @@ Measured on 300 rendered scans (the v1 networks' readings; no retries):
 
 </details>
 
+## Under the hood: Curvy Copter Plus
+
+A Helicopter Cube with curved cuts (cones tilted 32°) whose X-pieces are split into petals and small triangles. Turning an edge part way lines other cuts up, so pieces cross into other orbits and stick out: the puzzle **jumbles**, and its shapes are too many to list (over 10¹⁰). The scanner reads it in any shape.
+
+| Stage | What happens | Where |
+|---|---|---|
+| Poses | The solver's state is a **pose per piece**: a kind (edge, corner, petal, triangle) at an exact orientation, 696 in all (rotation matrices in multiples of 1/729). Two placements **conflict** when their pieces would overlap (4,584 pairs). | `shared/curvy/facts_header.json` (the solver's), `web/src/curvy/layout.ts` → `shared/curvy/layout.json` |
+| Positions | Every sticker of every pose lies in one of **696 positions**: 96 on the cube, 600 tilted 22–48° out of it by jumbles. An observation is one value per position (colour or none). | `web/src/curvy/layout.ts` |
+| Find the face | `MidpointLocator`: one heatmap with the face's four **edge midpoints**. An edge piece only spins about its own axis, so those points never move, however jumbled the puzzle is. They make a square, so the photo's way up is left open. | `scanner/puzzles/curvy/vision/models.py` |
+| Cut | The camera pose from the four midpoints (IPPE). Each of the face's 160 positions (those within 53° of facing the camera) is cut out in its own sticker's plane. Every cube rotation maps the positions onto themselves, so every face, any way up, shows the same 160. | `vision/geometry.py` |
+| Read | `PositionReader`: a ResNet trunk per crop plus a context network, 8 classes (six colours, empty, hidden). | `vision/models.py` |
+| Fit the photos together | Edge pieces never leave their slots and each has its own two colours, so each photo is scored against every face and quarter turn by its edges. For faces whose edges a jumble has turned away, the ways up are ranked by a fast bound on the whole likelihood. The best few are decoded in full. Colour layouts work as for the other puzzles. | `vision/pipeline.py` |
+| Decode | The most likely state is an **integer program**: every piece in one pose of its kind, no two in one placement or in conflicting ones (HiGHS, about 0.2 s). Cube-shaped states must have their corner twists add up, which is the only condition left: edge flips and any arrangement of the corners, petals and triangles all occur. | `scanner/puzzles/curvy/decode.py` |
+| Check and solve | The solver from Cube_Solving_Pipeline: a batched legality oracle that decides every move the way the 3D engine does, a learned **shape rung** that walks a jumbled puzzle back to the cube shape (which also proves the shape reachable), and a ladder for the cube shape. It runs in its own process, because its `core` package differs from the one the other puzzles' solver uses. Every move is checked on the oracle and again on the browser's 3D engine. | `scanner/puzzles/curvy/solver.py`, `solver_worker.py`, `third_party/curvy_solver/` |
+
+<details>
+<summary><b>Small triangles twisted in place</b></summary>
+
+A small triangle can turn a third of a turn in its own slot. It then tilts 27° out of the face and stands about 4 mm proud, while everything else stays cube-shaped. It is the closest look-alike on the puzzle (its sticker's centre moves only 1.6 mm), and it changes the solve. Each slot has two twisted poses (48 in all), and they are positions of their own, so the reader reads them like any other position: a colour where the sticker is, nothing where it is not.
+
+A twisted triangle counts like a corner twist. Measured with the solver's shape walk: one twisted triangle on its own cannot be reached, but it can when a corner is turned the other way, or when other triangles (on the same face or any other) balance it. The decoder checks this rule for cube-shaped and near-cube states. If the rule fails, it fixes the reading by twisting or untwisting one piece, the cheapest one.
+
+The training set has a targeted part of these states (`--states-mix twisted=1`): 15,000 photos of cube-shaped states, in any colours, with 1 to 4 triangles twisted on one face or several. Measured on photos and scans the networks were not trained on:
+
+| | before the targeted set | after |
+|---|---|---|
+| twisted triangles read as twisted, single photos (153) | 98.7% | 100% |
+| flat triangles read as flat, single photos (2,892) | 100% | 100% |
+| twisted-triangle scans read exactly right (100) | 80% | 79% |
+
+In scans, every flat-or-twisted mistake came with a misread of the whole puzzle (a wrong colour layout or a wrong face order). None was a single triangle read wrong in an otherwise right scan.
+
+</details>
+
+<details>
+<summary><b>What six photos cannot see</b></summary>
+
+Measured on 300 rendered scans (73 cube-shaped, the rest jumbled, 20 pieces out of shape on average): in **48%** of them, one to five stickers (mostly one or two) are hidden from all six photos by pieces standing out in front of them. Only one of those scans was cube-shaped. The decoder still places such a piece where the others leave room and gives it the colour the counts leave over, which is often right. The Check step marks it as unsure.
+
+</details>
+
 ---
 
 ## Results
@@ -306,6 +366,19 @@ Measured on 300 rendered scans (the v1 networks' readings; no retries):
 | Synthetic whole scans (300), usual colours | 67.3% exactly right, 100% decoded to a legal state |
 | Real webcam photos | Red stickers are often read as orange. The decoder recovers some of these, and the v2 retrain targets the rest (see [Roadmap](#roadmap)) |
 
+### Curvy Copter Plus (v1 networks)
+
+Synthetic data only so far. Locator on 4,000 validation pictures: the midpoints are off by 0.72% of their spacing on average (p95 1.47%), and all four are within 3% in 99.8% of pictures. Reader: 99.0% of positions read right. End to end, on 300 rendered six-photo scans (73 cube-shaped, 227 jumbled), about 1.2 s a scan on the GPU:
+
+| | exactly right |
+|---|---|
+| all scans | 74.0% |
+| cube-shaped / jumbled | 80.8% / 71.8% |
+| every sticker seen by some photo / some sticker seen by none | 77.7% / 69.9% |
+| usual colours / stickered another way | 79.7% / 68.4% |
+
+99.7% decode to a legal state. "Exactly right" counts a state as right even when it is read with the whole puzzle turned, because solving that state solves the puzzle held that way. Most wrong scans are wrong throughout (a wrong colour layout or a wrong face order); the rest have 2 to 10 stickers wrong, mostly petals and small triangles, which the Check step shows as unsure. Reports: `data/reports/curvy_scans_v1ft.json`, `curvy_twisted_*.json`.
+
 Evaluation reports are written to `data/reports/`.
 
 ---
@@ -318,9 +391,10 @@ python -m scanner serve [--host 127.0.0.1] [--port 8000] [--warm] [--open] [--be
 python -m scanner solve --scramble "U R' F2 D"                       # Maltese, in the 3D model's moves
 python -m scanner solve --array "0 0 1 ..."                          # Maltese, the solver's 144-entry array
 python -m scanner solve --puzzle tangram --scramble "U2 F D' R U3 L"  # Tangram, in the simulator's notation
+python -m scanner solve --puzzle curvy --poses "72 75 70 ..."        # Curvy Copter Plus: the pose of every piece
 ```
 
-The server mounts each puzzle's endpoints under `/api/<puzzle-id>/`, where the puzzle id is `maltese-gear-cube` or `tangram-cube-extreme`. Interactive docs are at `/docs` while the server is running.
+The server mounts each puzzle's endpoints under `/api/<puzzle-id>/`, where the puzzle id is `maltese-gear-cube`, `tangram-cube-extreme` or `curvy-copter-plus`. Interactive docs are at `/docs` while the server is running.
 
 | Endpoint | Purpose |
 |---|---|
@@ -329,7 +403,8 @@ The server mounts each puzzle's endpoints under `/api/<puzzle-id>/`, where the p
 | `POST …/vision/check` | Live webcam check of one frame (nothing is stored) |
 | `POST …/vision/locate` | Find the face in one photo |
 | `POST …/decode` | Decode or validate an edited state |
-| `POST …/from-array` (Maltese), `POST …/from-moves` (Tangram) | Build a state from an array or a move sequence |
+| `POST …/from-array` (Maltese), `POST …/from-moves` (Tangram), `POST …/from-poses` (Curvy) | Build a state from an array, a move sequence or a pose list |
+| `POST …/check` (Curvy) | Can moves reach this state? (the solver's shape walk, and the corners' twists) |
 | `POST …/solve` | Solve a state; the solution is verified before it is returned |
 | `POST …/scans/{id}/confirm` | Keep a checked scan as labelled real data |
 | `POST …/solver/load`, `POST …/vision/load` | Warm up the solver or the networks |
@@ -368,6 +443,26 @@ python -m scanner.vision.evaluate scans  --puzzle tangram --data ../puzzle-data/
 python -m scanner.vision.evaluate real   --puzzle tangram      # labelled real scans kept from the app
 ```
 
+### Curvy Copter Plus
+
+The states come from a pool the solver's legality oracle makes once per dataset folder (`tools/curvy_states.py`, run by `gen_dataset.py`), so the solver's data must be imported first: `python tools/import_ladder.py --puzzle curvy`. About 45 pictures a second.
+
+```bash
+python tools/gen_dataset.py --puzzle curvy --out ../puzzle-data/curvy/v1/train --count 60000 --tabs 4 --layouts 0.5 --wide-shades
+python tools/gen_dataset.py --puzzle curvy --out ../puzzle-data/curvy/v1/val   --count 4000 --start-seed 1000000 --tabs 4 --layouts 0.5 --wide-shades
+python tools/gen_dataset.py --puzzle curvy --out ../puzzle-data/curvy/v1/scans --scans --count 300 --start-seed 3000000 --tabs 4 --layouts 0.5 --wide-shades
+# targeted: cube-shaped states with small triangles twisted in their slots
+python tools/gen_dataset.py --puzzle curvy --out ../puzzle-data/curvy/v1/train_twisted --count 15000 --start-seed 5000000 --tabs 4 --layouts 0.5 --wide-shades --states-mix twisted=1
+
+python -m scanner.vision.train locator --puzzle curvy --data ../puzzle-data/curvy/v1 --epochs 10 --log 200
+python -m scanner.vision.train reader  --puzzle curvy --data ../puzzle-data/curvy/v1 --epochs 10 --log 200
+python -m scanner.vision.train reader  --puzzle curvy --data ../puzzle-data/curvy/v1 --extra ../puzzle-data/curvy/v1/train_twisted \
+    --resume data/checkpoints/curvy/reader.pt --epochs 3 --lr 2e-4 --out data/checkpoints/curvy/reader_ft.pt
+
+python -m scanner.vision.evaluate photos --puzzle curvy --data ../puzzle-data/curvy/v1/val   --out data/reports/curvy_photos_v1.json
+python -m scanner.vision.evaluate scans  --puzzle curvy --data ../puzzle-data/curvy/v1/scans --out data/reports/curvy_scans_v1.json
+```
+
 ### Maltese Gear Cube
 
 `--puzzle maltese` is the default.
@@ -403,6 +498,7 @@ git clone https://github.com/TirthPatel3223/deeprubik-ladder.git ../deeprubik-la
 
 python tools/import_ladder.py --from ../deeprubik-ladder/data/ladders/learned_r7
 python tools/import_ladder.py --puzzle tangram --from ../deeprubik-ladder/data/ladders/tangram_extreme/learned_r7
+python tools/import_ladder.py --puzzle curvy        # the Curvy Copter Plus: oracle facts, shape network, cube-shape ladder
 pytest -m solver                   # solve and verify end to end
 ```
 
@@ -421,7 +517,7 @@ cd web && npm run dev              # app on http://localhost:5173 with hot reloa
 | `pytest` | All of the above, plus solver round trips (needs the ladders; about a minute on a GPU) |
 | `cd web && npm test` | The 3D engines, observations, layouts, the solver dictionary, app frames, a real scan's solution |
 | `cd web && npm run typecheck` | TypeScript |
-| `cd web && npm run export:shared` | Regenerates `shared/maltese/*.json` and `shared/tangram/layout.json` from the engines |
+| `cd web && npm run export:shared` | Regenerates `shared/maltese/*.json`, `shared/tangram/layout.json` and `shared/curvy/layout.json` from the engines |
 
 Set `CUBE_SCANNER_DATA` to keep checkpoints, ladders, reports and real scans outside the repository (default: `data/`).
 
@@ -438,16 +534,18 @@ scanner/                        Python package
   puzzles/                      the registry, and one package per puzzle with the same parts:
     maltese/                      layout, decode, solver, api, vision/{geometry,dataset,models,pipeline,train,evaluate}
     tangram/                      layout, decode, solver (bridge), api, vision/{... same, plus search}
+    curvy/                        layout, decode (integer program), solver + solver_worker (its own process), api, vision/{...}
 web/                            Vite + TypeScript + three.js
   src/app/                      the app shell: steps, photos (upload, webcam, live check), API client
-    maltese/, tangram/          each puzzle's UI: photo guidance, Check and Solve screens, 3D view
-  src/maltese/, src/tangram/    what each puzzle shows (observations, positions) and its layout export
+    maltese/, tangram/, curvy/  each puzzle's UI: photo guidance, Check and Solve screens, 3D view
+  src/maltese/, src/tangram/, src/curvy/    what each puzzle shows (observations, positions) and its layout export
   src/datagen/                  the synthetic photo studio: shared lighting, rooms, backdrops and hands, plus one folder per puzzle
   src/vendor/                   3D engines and renderers vendored from combinatorics-puzzle-simulator
   tests/                        vitest
 shared/                         sticker layouts and solver maps generated from the engines; read by both sides
-third_party/cube_solver/        solver vendored from deeprubik-ladder
-tools/                          gen_dataset, import_ladder, export_solver_tables, derive_invariants
+third_party/cube_solver/        solver vendored from deeprubik-ladder (Maltese, Tangram)
+third_party/curvy_solver/       the Curvy Copter Plus solver, vendored from a later deeprubik-ladder
+tools/                          gen_dataset, curvy_states, import_ladder, export_solver_tables, derive_invariants
 tests/                          pytest
 data/                           not in git: checkpoints, ladders, reports, real scans, caches
 ```
@@ -469,16 +567,19 @@ Every puzzle goes through the same pipeline (photos → locator → crops → re
 
 - [ ] **Tangram: retrain on v2 data** (`--layouts 0.5 --wide-shades`) so the readers tell red from orange on real webcams, and evaluate on real scans.
 - [ ] **Maltese: measure on real photos.** About 30 practice scrambles kept from the app, scored with `python -m scanner.vision.evaluate real`. Targets: 99.8% per sticker, and 95% of scans needing no manual fix. Fine-tune on real scans if needed.
+- [ ] **Curvy Copter Plus: real photos.** Keep practice scrambles from the app, score them with `python -m scanner.vision.evaluate real --puzzle curvy`, and fine-tune on them.
+- [ ] **Curvy Copter Plus: stickers no photo sees.** About half of jumbled scans hide one or two stickers from all six photos. An optional extra photo of a corner would close that gap.
 - [ ] More puzzles.
 
 ## Acknowledgements
 
 - **3D engines and renderers** are vendored from [combinatorics-puzzle-simulator](https://github.com/TirthPatel3223/combinatorics-puzzle-simulator) ([try it live](https://tirthpatel3223.github.io/combinatorics-puzzle-simulator/)), commit `c4d0120`, into `web/src/vendor/`. Only the imports were rewritten. Local additions are `MalteseState.fromPoses`, `poseProblems`, `rotated`, the whole-cube rotation table in `moves.ts`, and `rng.ts`.
-- **Solvers** are vendored from [deeprubik-ladder](https://github.com/TirthPatel3223/deeprubik-ladder) (`core/` and `puzzles/`, matching commit `d3e5c1b`) into `third_party/cube_solver/`. Its notes are kept beside the code as `UPSTREAM_*.md`.
+- **Solvers** are vendored from [deeprubik-ladder](https://github.com/TirthPatel3223/deeprubik-ladder) (`core/` and `puzzles/`, matching commit `d3e5c1b`) into `third_party/cube_solver/`. Its notes are kept beside the code as `UPSTREAM_*.md`. The Curvy Copter Plus solver comes from its later commit `71ad76b`, in `third_party/curvy_solver/` (see `UPSTREAM.md` there).
+- The **Curvy Copter Plus engine** (`web/src/vendor/curvy/`) is the simulator's `src/curvy/` at commit `4e5c6d2`. The one local addition is `stickerOutlines` in `render/csg.ts`.
 - The learned rungs follow the approach of [DeepCubeA](https://www.nature.com/articles/s42256-019-0070-z) (Agostinelli et al., *Solving the Rubik's cube with deep reinforcement learning and search*, 2019).
 - Built with [PyTorch](https://pytorch.org/), [FastAPI](https://fastapi.tiangolo.com/), [OpenCV](https://opencv.org/), [SciPy](https://scipy.org/), [three.js](https://threejs.org/), [Manifold](https://github.com/elalish/manifold), [Vite](https://vite.dev/) and [Playwright](https://playwright.dev/).
 
-The Maltese Gear Cube and the Tangram Cube Extreme are products of their respective makers; this project is not affiliated with them.
+The Maltese Gear Cube, the Tangram Cube Extreme and the Curvy Copter Plus (designed by Tom van der Zanden) are products of their respective makers; this project is not affiliated with them.
 
 ## License
 

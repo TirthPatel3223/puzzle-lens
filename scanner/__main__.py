@@ -4,6 +4,7 @@
     python -m scanner solve --scramble "U R' F2 D"                 Maltese Gear Cube: a scramble in the 3D model's moves
     python -m scanner solve --array "0 0 1 ..."                    Maltese Gear Cube: the solver's 144-entry array
     python -m scanner solve --puzzle tangram --scramble "U2 F D' R"   Tangram Cube Extreme, in the simulator's notation
+    python -m scanner solve --puzzle curvy --poses "72 75 70 ..."  Curvy Copter Plus: the pose of every piece (68 numbers)
 """
 from __future__ import annotations
 
@@ -83,6 +84,31 @@ def _solve_tangram(args: argparse.Namespace) -> None:
     print(s.word)
 
 
+def _solve_curvy(args: argparse.Namespace) -> None:
+    from scanner.core.services import NotSolvable, SolverNotReady
+    from scanner.puzzles.curvy.layout import load_layout
+    from scanner.puzzles.curvy.solver import CurvySolverService
+
+    if not args.poses:
+        sys.exit("give the Curvy Copter Plus state as --poses \"<68 pose ids>\" (the app's Check step copies it)")
+    layout = load_layout()
+    poses = np.array(args.poses.replace(",", " ").split(), dtype=np.int64)
+    problems = layout.check_state(poses)
+    if problems:
+        sys.exit("not a physical state: " + "; ".join(problems))
+    print(f"{'cube-shaped' if layout.is_cube_shape(poses) else f'jumbled ({layout.pieces_out_of_shape(poses)} pieces out of the cube shape)'}")
+    solver = CurvySolverService()
+    try:
+        s = solver.solve(poses)
+    except (SolverNotReady, NotSolvable, ValueError) as err:
+        sys.exit(str(err))
+    finally:
+        solver.close()
+    print(f"solution ({len(s.moves)} moves, the first {s.shape_moves} back to the cube shape, {s.seconds:.1f} s, checked on the oracle):")
+    print(s.word)
+    print("hold it white on top, green in front; UF is the edge between them. UF: a half turn; UF+ / UF-: clockwise / anticlockwise to the next stop")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="python -m scanner", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="command", required=True)
@@ -94,12 +120,13 @@ def main() -> None:
     serve.add_argument("--open", action="store_true", help="open the app in the browser")
     serve.set_defaults(run=_serve)
     solve = sub.add_parser("solve", help="solve one state from the command line")
-    solve.add_argument("--puzzle", choices=["maltese", "tangram"], default="maltese")
+    solve.add_argument("--puzzle", choices=["maltese", "tangram", "curvy"], default="maltese")
     group = solve.add_mutually_exclusive_group(required=True)
     group.add_argument("--scramble", help="moves from solved: the 3D model's (Maltese) or the simulator's notation (Tangram)")
     group.add_argument("--array", help="Maltese only: the solver's 144 entries")
+    group.add_argument("--poses", help="Curvy Copter Plus only: the pose of every piece (68 numbers)")
     solve.add_argument("--beam", type=int, default=4096)
-    solve.set_defaults(run=lambda a: (_solve_tangram if a.puzzle == "tangram" else _solve_maltese)(a))
+    solve.set_defaults(run=lambda a: {"tangram": _solve_tangram, "curvy": _solve_curvy}.get(a.puzzle, _solve_maltese)(a))
     args = ap.parse_args()
     args.run(args)
 

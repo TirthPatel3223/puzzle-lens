@@ -8,6 +8,7 @@ Every puzzle's endpoints are mounted at /api/<puzzle id>/ (see scanner/puzzles/<
     GET  /api/health                        every puzzle's status (and, for older pages, the Maltese one's)
     GET  /api/maltese-gear-cube/...         the Maltese Gear Cube (also at /api/... for older pages)
     GET  /api/tangram-cube-extreme/...      the Tangram Cube Extreme
+    GET  /api/curvy-copter-plus/...         the Curvy Copter Plus
 """
 from __future__ import annotations
 

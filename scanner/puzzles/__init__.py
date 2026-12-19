@@ -21,6 +21,7 @@ import importlib
 REGISTRY: dict[str, str] = {
     "maltese-gear-cube": "maltese",
     "tangram-cube-extreme": "tangram",
+    "curvy-copter-plus": "curvy",
 }
 KEYS: dict[str, str] = {key: pid for pid, key in REGISTRY.items()}
 DEFAULT = "maltese-gear-cube"

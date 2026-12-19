@@ -102,8 +102,37 @@ def curvy(rng) -> list[dict]:
     return cases
 
 
+def opencv(rng) -> dict:
+    """The OpenCV calls the vision uses: poses (compared by where they project test points), resizes and warps."""
+    import cv2
+
+    from scanner.vision import face_pose, warp
+
+    corners = np.array([[-1.0, 1.0, 0.0], [1.0, 1.0, 0.0], [1.0, -1.0, 0.0], [-1.0, -1.0, 0.0]])
+    probe = np.array([[0.3, -0.2, 0.0], [0.8, 0.8, 0.25], [-0.6, 0.1, -0.3], [0.0, 0.0, 0.5]])
+    poses = []
+    for i in range(40):
+        w, h = (1600, 1200) if i % 2 else (1080, 1440)
+        f = (max(w, h) / 2) / np.tan(np.radians(30))
+        K = np.array([[f, 0, w / 2], [0, f, h / 2], [0, 0, 1.0]])
+        rv = rng.normal(0, 0.35, 3) + np.array([np.pi, 0, 0])      # roughly facing the camera
+        tv = np.array([rng.normal(0, 0.8), rng.normal(0, 0.8), rng.uniform(4, 9)])
+        pts, _ = cv2.projectPoints(corners, rv, tv, K, None)
+        pts = pts.reshape(4, 2) + rng.normal(0, 2.0, (4, 2))
+        p = face_pose(corners, pts, w, h, robust=bool(i % 3 == 0))
+        poses.append({"width": w, "height": h, "pts": pts.tolist(), "robust": bool(i % 3 == 0), "probe": p.project(probe).tolist()})
+    img = rng.integers(0, 256, (29, 37, 3), dtype=np.uint8)
+    resizes = [{"w": nw, "h": nh, "out": cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA).reshape(-1).tolist()} for nw, nh in ((13, 11), (10, 7), (37 // 2 + 1, 29 // 2), (20, 16))]
+    linear = [{"w": nw, "h": nh, "out": cv2.resize(img, (nw, nh), interpolation=cv2.INTER_LINEAR).reshape(-1).tolist()} for nw, nh in ((50, 40), (13, 11))]
+    hom = cv2.getPerspectiveTransform(np.float32([[0, 0], [23, 0], [23, 23], [0, 23]]), np.float32([[3.2, 2.1], [33.5, 5.0], [30.1, 26.7], [1.4, 24.2]]))
+    warped = warp(img, hom, 24)
+    return {"corners": corners.tolist(), "probe": probe.tolist(), "poses": poses, "image": img.reshape(-1).tolist(), "imageShape": [29, 37],
+            "resizeArea": resizes, "resizeLinear": linear, "homography": hom.tolist(), "warp": warped.reshape(-1).tolist()}
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "opencv.json").write_text(json.dumps(opencv(np.random.default_rng(3)), separators=(",", ":")), encoding="utf-8")
     for name, fn in (("maltese", maltese), ("tangram", tangram), ("curvy", curvy)):
         cases = fn(np.random.default_rng(7))
         path = OUT / f"decode-{name}.json"

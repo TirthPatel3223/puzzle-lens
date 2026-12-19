@@ -196,7 +196,7 @@ function rotateVecToZ(a: P3): M3 {
 /** IPPE's two rotations from the homography's Jacobian (j) at the origin and the origin's image (p, q). */
 function ippeRotations(j00: number, j01: number, j10: number, j11: number, p: number, q: number): [M3, M3] {
   const Rv = transpose3(rotateVecToZ([p, q, 1]));
-  const [[rv00, rv01, rv02], [rv10, rv11, rv12], [rv20, rv21, rv22]] = Rv;
+  const [[rv00, rv01], [rv10, rv11], [rv20, rv21]] = Rv;
   const b00 = rv00 - p * rv20, b01 = rv01 - p * rv21, b10 = rv10 - q * rv20, b11 = rv11 - q * rv21;
   const dtinv = 1 / (b00 * b11 - b01 * b10);
   const bi00 = dtinv * b11, bi01 = -dtinv * b01, bi10 = -dtinv * b10, bi11 = dtinv * b00;

@@ -308,9 +308,13 @@ export class MalteseVision extends Vision {
   }
 
   /** Six photos in any order and any way up -> the legal cube they show (``colours``: the layout, if chosen). */
-  async scan(images: Picture[], quads: P2[][], colours?: ColourLayout | null): Promise<ScanResult> {
+  async scan(images: Picture[], quads: P2[][], colours?: ColourLayout | null, progress?: (step: string) => void): Promise<ScanResult> {
     const readings: FaceReading[] = [];
-    for (let i = 0; i < images.length; i++) readings.push(await this.read(images[i], quads[i]));
+    for (let i = 0; i < images.length; i++) {
+      progress?.(`Reading photo ${i + 1} of 6`);
+      readings.push(await this.read(images[i], quads[i]));
+    }
+    progress?.('Fitting the photos together');
     let arrangement: Arrangement, chosen: ColourLayout, alternatives: [ColourLayout, number][];
     if (!colours) [arrangement, chosen, alternatives] = this.findColours(readings);
     else {

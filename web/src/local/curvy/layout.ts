@@ -174,5 +174,5 @@ export class CurvyLayout {
 }
 
 let cached: Promise<CurvyLayout> | null = null;
-/** The layout JSON is large (0.9 MB), so it is a separate chunk, fetched when the Curvy Copter Plus is first used. */
+/** The layout, built on first use. */
 export const loadLayout = () => (cached ??= import('../../../../shared/curvy/layout.json').then((m) => new CurvyLayout(m.default)));

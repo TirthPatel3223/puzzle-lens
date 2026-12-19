@@ -277,16 +277,18 @@ export class App {
     return this.health?.puzzles[this.driver.id] ?? null;
   }
 
-  /** A line about the server at the bottom of the panel. */
+  /** A line at the bottom of the panel: the networks run in this browser; solving needs the server. */
   serverLine(): HTMLElement {
     const p = h('p', 'about server-line');
     const ph = this.puzzleHealth();
-    if (!ph) p.textContent = this.health ? 'The server does not know this puzzle: restart python -m scanner serve.' : 'Connecting to the scanner server…';
+    if (!ph) p.textContent = 'Loading…';
     else {
       const v = ph.vision;
-      const vision = v.locator && v.reader ? (v.loaded ? `vision ready (${v.device})` : 'vision loading') : 'no vision models';
-      const solver = { 'not-loaded': 'solver not loaded yet', loading: 'solver loading', ready: 'solver ready', missing: 'no solver', error: 'solver failed to load' }[ph.solver.state];
-      p.textContent = `Server ${this.health!.version}: ${vision}, ${solver}.`;
+      const vision = v.error ? 'the networks failed to load' : v.loaded ? `photos are read in this browser (${v.device ?? 'ready'})` : 'the networks load in this browser on the first photo';
+      const solver = !this.health!.server
+        ? 'solving needs the Puzzle Lens server (python -m scanner serve), which is not running'
+        : { 'not-loaded': 'solver not loaded yet', loading: 'solver loading', ready: 'solver ready', missing: 'no solver on the server', error: 'the solver failed to load' }[ph.solver.state];
+      p.textContent = `${vision[0].toUpperCase()}${vision.slice(1)}; ${solver}.`;
     }
     return p;
   }
@@ -303,9 +305,12 @@ export class App {
 
   /** Load the puzzle's networks in the background so the first scan is quick. */
   async warm(): Promise<void> {
-    const hl = await this.refreshHealth();
-    if (!hl) this.toast('The scanner server is not answering. Start it in the Cube_Scanner folder with:  python -m scanner serve', 'error', 15000);
-    else if (!this.puzzleHealth()?.vision.loaded) void this.driver.api.loadVision().catch(() => {});
+    await this.refreshHealth();
+    if (!this.puzzleHealth()?.vision.loaded)
+      void this.driver.api.loadVision().then(() => this.refreshHealth(), (err) => {
+        this.error(err);
+        void this.refreshHealth();
+      });
   }
 }
 

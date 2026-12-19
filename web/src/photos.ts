@@ -660,11 +660,14 @@ export class PhotosScreen implements Screen {
     this.busy = true;
     this.updateReadButton();
     this.readBtn.innerHTML = `<span class="spinner"></span> Reading the ${COUNT} photos…`;
+    const onStep = (e: Event) => (this.readBtn.innerHTML = `<span class="spinner"></span> ${escapeHtml((e as CustomEvent<string>).detail)}…`);
+    document.addEventListener('scan-progress', onStep);
     try {
       await readPhotos(app);
     } catch (err) {
       app.error(err);
     } finally {
+      document.removeEventListener('scan-progress', onStep);
       this.busy = false;
       if (app.step === 'photos') {
         this.readBtn.textContent = 'Read the puzzle';

@@ -169,6 +169,15 @@ def create_app(puzzles: list[Puzzle] | None = None) -> FastAPI:
 
     for p in puzzles:
         app.include_router(router(p), prefix=f"/api/{p.id}")
+
+    @app.middleware("http")
+    async def isolate(request, call_next):
+        """Cross-origin isolation: the page's networks (ONNX Runtime Web) may then use several CPU threads."""
+        response = await call_next(request)
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["Cross-Origin-Embedder-Policy"] = "require-corp"
+        return response
+
     if WEB_DIST.is_dir():
         app.mount("/", StaticFiles(directory=WEB_DIST, html=True), name="web")
     return app

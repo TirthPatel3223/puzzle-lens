@@ -20,7 +20,7 @@
 
 Take six photos of a scrambled puzzle, one per face, in any order and any way up. Puzzle Lens reads every sticker with neural networks trained only on synthetic renders. It works out which photo shows which face and snaps the readings to the most likely *legal* state. You can check the result on an exact 3D model of the puzzle, and a hierarchical subgroup solver then plays a verified solution back in 3D.
 
-Everything runs on your own machine: a small Python server (vision, decoders, solvers) and a browser app (TypeScript + three.js).
+Everything runs on your own machine. The browser app (TypeScript + three.js) reads the photos itself (the networks on ONNX Runtime Web, the decoders in TypeScript); a small Python server runs the solvers.
 
 ## Supported puzzles
 
@@ -119,13 +119,25 @@ The Curvy Copter Plus's networks (`data/checkpoints/curvy/`) and solver (`data/l
 
 **Option B: build them yourself** with the training pipeline (see [Training](#training)).
 
-### 3. Run
+### 3. Export the networks for the browser
+
+Photos are read in the browser, so the networks are converted to ONNX once (into `web/public/models/`, about 150 MB, not in git), then the app is built with them:
+
+```bash
+pip install onnx onnxruntime
+python tools/export_onnx.py        # every puzzle whose checkpoints are in data/checkpoints
+cd web && npm run build && cd ..
+```
+
+### 4. Run
 
 ```bash
 python -m scanner serve --open     # http://127.0.0.1:8000
 ```
 
-The networks load on the first scan (a few seconds) and each solver on its first solve. Add `--warm` to load the solvers at start-up. Choose the puzzle in the drop-down at the top of the side panel (or open `?puzzle=tangram-cube-extreme`).
+**What runs where.** Photos, the live webcam check, the scan, the legality check and the 3D model run in the browser, on the visitor's own device (ONNX Runtime Web on WebAssembly, in a worker, with up to 4 threads). Only solving goes to the Python server. The built app (`web/dist`) can be put on any static host: it scans and checks without a server, and says so when a solve is asked for. Host it with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, or the networks run on one thread (several times slower). A scan takes about 20 s (Maltese) to 45 s (Tangram, Curvy) on a laptop CPU; `?ep=webgpu` tries the GPU instead (experimental), `?threads=N` sets the threads.
+
+The networks load on the first photo (a few seconds) and each solver on its first solve. Add `--warm` to load the solvers at start-up. Choose the puzzle in the drop-down at the top of the side panel (or open `?puzzle=tangram-cube-extreme`).
 
 **What works without the models:**
 
@@ -422,6 +434,8 @@ cd web && npm run dev              # app on http://localhost:5173 with hot reloa
 | `pytest -m "not solver"` | Decoders, face searches, the API (fast, no ladders needed) |
 | `pytest` | All of the above, plus a solve and verification round trip for each puzzle (needs the ladders) |
 | `cd web && npm run build` | TypeScript, then the app the server shows |
+| `cd web && npm test` | The browser decoders and image maths against the Python ones (fixtures from `tools/make_fixtures.py`) |
+| `SCAN_FIXTURES=dir npm test` | Also real scans, photo by photo, against the Python vision (`python tools/make_scan_fixtures.py dir` first; needs `data/real` and the exported networks) |
 
 Set `CUBE_SCANNER_DATA` to keep checkpoints and ladders outside the repository (default: `data/`).
 

@@ -17,3 +17,6 @@ data/
 # personal photos never go in the repo
 *.heic
 *.HEIC
+
+# ONNX networks for the browser (python tools/export_onnx.py)
+web/public/models/

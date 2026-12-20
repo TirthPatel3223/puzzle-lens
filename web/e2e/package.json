@@ -1,0 +1,9 @@
+{
+  "name": "puzzle-lens-e2e",
+  "private": true,
+  "type": "module",
+  "description": "A headless browser that visits the built site and times each puzzle's check and solve (docker compose run browser).",
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

@@ -1,0 +1,34 @@
+# The site locally, as it will be deployed, and a headless browser that tries it.
+#
+#   docker compose up --build site                 the site at http://localhost:8080 (open it in your own browser)
+#   docker compose run --rm --build browser        headless Chromium solves every puzzle and reports (docker/out/)
+#   SCANS_DIR=../data/real docker compose run --rm browser      also reads real scans' photos
+#   BROWSER_CPUS=2 BROWSER_MEMORY=3g docker compose run --rm browser   as a slower computer would
+
+services:
+  site:
+    build:
+      context: .
+      dockerfile: docker/site.Dockerfile
+    ports:
+      - "${SITE_PORT:-8080}:80"
+
+  browser:
+    build:
+      context: .
+      dockerfile: docker/browser.Dockerfile
+    profiles: ["test"]
+    depends_on:
+      - site
+    environment:
+      SITE_URL: http://site
+      OUT_DIR: /out
+      SCANS_DIR: /scans
+      REPEAT: "${REPEAT:-2}"
+      CPUS: "${BROWSER_CPUS:-4}"
+    volumes:
+      - ./docker/out:/out
+      - ${SCANS_DIR:-./docker/scans}:/scans:ro
+    cpus: ${BROWSER_CPUS:-4}
+    mem_limit: ${BROWSER_MEMORY:-6g}
+    ipc: host

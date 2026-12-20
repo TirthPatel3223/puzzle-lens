@@ -11,3 +11,7 @@ coverage/
 # The networks and solvers the app loads, made on branch slim-app (tools/export_onnx.py, tools/export_solver.py)
 web/public/models/
 web/public/solver/
+
+# docker compose: the headless browser's reports, and an empty default for real scans
+docker/out/
+docker/scans/

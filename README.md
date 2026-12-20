@@ -99,7 +99,18 @@ npm run dev                        # http://localhost:5173, with hot reload
 npm run build && npm run preview   # the built site (web/dist)
 ```
 
-**Deploy:** `web/dist` (with `models/` and `solver/` copied in by the build) is static files: put it on any static host. Serve it with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, or WebAssembly runs on one thread (several times slower).
+**Try it as deployed, in Docker** (Docker Desktop, or Docker in WSL):
+
+```bash
+docker compose up --build site                      # http://localhost:8080: built like Vercel builds it, served like a static host
+docker compose run --rm --build browser             # headless Chromium visits it and times every puzzle (docker/out/report-*.json)
+SCANS_DIR=../data/real docker compose run --rm browser             # also reads real scans' photos (mounted read-only)
+BROWSER_CPUS=2 BROWSER_MEMORY=3g docker compose run --rm browser   # as a slower computer (it reports 2 cores too)
+```
+
+The `site` container runs `npm ci && npm run build` on this working tree (with your `web/public/models` and `web/public/solver`) and serves `web/dist` with nginx, set up like `web/vercel.json`: the isolation headers on every file, hashed assets cached for good, text compressed, and a missing file a plain 404. The `browser` container is Playwright's Chromium: for each puzzle it types a scrambled state, checks and solves it, first with an empty cache and then again (`REPEAT`), and reports the load, check and solve times, the megabytes downloaded and any console errors. It has no GPU, so it runs as a computer without WebGPU does (WebAssembly only). Without Docker, the same visitor runs in your own Chrome: `cd web/e2e && npm install && SITE_URL=http://localhost:4173 BROWSER_CHANNEL=chrome node smoke.mjs` against `npm run preview`. Measured times, with and without the isolation headers, are in [docs/performance.md](docs/performance.md).
+
+**Deploy:** `web/dist` (with `models/` and `solver/` copied in by the build) is static files: put it on any static host. Serve it with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, or WebAssembly runs on one thread (several times slower). On Vercel, `web/vercel.json` sets them (make `web` the project's root directory). GitHub Pages cannot send headers, so there the solvers and the networks on WebAssembly run on one thread.
 
 **What runs where.** Everything runs in the browser, on the visitor's own device, in a Web Worker: photos, the live webcam check, the scan, the legality check, the 3D model, and solving. The vision networks run on ONNX Runtime Web (on the GPU with WebGPU where the browser has it, otherwise on WebAssembly with up to 4 threads and the 8-bit readers). The solvers run on WebAssembly: each ladder rung is an exact table (a byte per state, by the state's rank) or a Q* search guided by its 8-bit Q-network (`?qnet=fp32` for the float ones). Every solution is replayed on the solver's own tables, on the scanner's model of the puzzle (the Curvy Copter Plus: move by move on its legality oracle) and on the 3D engine before you see it.
 

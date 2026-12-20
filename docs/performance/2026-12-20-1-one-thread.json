@@ -1,0 +1,307 @@
+{
+ "site": "http://site",
+ "at": "2026-12-20T04:17:34.049Z",
+ "headers": {
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-embedder-policy": "require-corp"
+ },
+ "rows": [
+  {
+   "puzzle": "Tangram Cube Extreme",
+   "mode": "typed",
+   "run": 1,
+   "ok": true,
+   "loadS": 0.1,
+   "env": {
+    "crossOriginIsolated": false,
+    "cpus": 16,
+    "memoryGB": null,
+    "webgpu": false,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.8219.4 Safari/537.36"
+   },
+   "verdict": "IS IT A REAL PUZZLE? Yes: every piece is there once, and moves can reach this state.",
+   "checkS": 1.2,
+   "solveS": 16.2,
+   "summary": "88 moves (89 steps of 60° or flips), found in 14.7 s and checked on the scanner's model and this 3D model.",
+   "solverS": 14.7,
+   "errors": [
+    "The Cross-Origin-Opener-Policy header has been ignored, because the URL's origin was untrustworthy. It was defined either in the final response or a redirect. Please deliver the response using the HTTPS protocol. You can also use the 'localhost' origin instead. See https://www.w3.org/TR/powerful-features/#potentially-trustworthy-origin and https://html.spec.whatwg.org/#the-cross-origin-opener-policy-header."
+   ],
+   "downloadedMB": 48.6,
+   "largest": [
+    "models/tangram/locator.onnx 23.2 MB",
+    "models/tangram/reader.int8.onnx 12 MB",
+    "ort/ort-wasm-simd-threaded.asyncify.wasm 7.3 MB",
+    "solver/tangram-cube-extreme/large.int8.onnx 2.9 MB",
+    "solver/tangram-cube-extreme/small.int8.onnx 2.6 MB",
+    "assets/index-BuIGSdXX.js 0.2 MB",
+    "solver/tangram-cube-extreme/solver.bin 0.2 MB",
+    "assets/tangram-cube-extreme-CwSUrhpp.bin 0.2 MB"
+   ]
+  },
+  {
+   "puzzle": "Tangram Cube Extreme",
+   "mode": "typed",
+   "run": 2,
+   "ok": true,
+   "loadS": 0.1,
+   "verdict": "IS IT A REAL PUZZLE? Yes: every piece is there once, and moves can reach this state.",
+   "checkS": 1.2,
+   "solveS": 13.7,
+   "summary": "88 moves (89 steps of 60° or flips), found in 13.1 s and checked on the scanner's model and this 3D model.",
+   "solverS": 13.1,
+   "errors": [
+    "The Cross-Origin-Opener-Policy header has been ignored, because the URL's origin was untrustworthy. It was defined either in the final response or a redirect. Please deliver the response using the HTTPS protocol. You can also use the 'localhost' origin instead. See https://www.w3.org/TR/powerful-features/#potentially-trustworthy-origin and https://html.spec.whatwg.org/#the-cross-origin-opener-policy-header."
+   ],
+   "downloadedMB": 0,
+   "largest": []
+  },
+  {
+   "puzzle": "Tangram Cube Extreme",
+   "mode": "photos",
+   "run": 1,
+   "ok": true,
+   "loadS": 0.1,
+   "scan": "20261115-153213-1d5b1d",
+   "photosS": 4.5,
+   "readS": 4.4,
+   "verdict": "IS IT A REAL PUZZLE? Yes: every piece is there once, and moves can reach this state. Read in 0.5 s · 3 fixed by the decoder · 21 to check Yo",
+   "checkS": 0.1,
+   "solveS": 14.4,
+   "summary": "88 moves (94 steps of 60° or flips), found in 13.5 s and checked on the scanner's model and this 3D model.",
+   "solverS": 13.5,
+   "errors": [
+    "The Cross-Origin-Opener-Policy header has been ignored, because the URL's origin was untrustworthy. It was defined either in the final response or a redirect. Please deliver the response using the HTTPS protocol. You can also use the 'localhost' origin instead. See https://www.w3.org/TR/powerful-features/#potentially-trustworthy-origin and https://html.spec.whatwg.org/#the-cross-origin-opener-policy-header."
+   ],
+   "downloadedMB": 48.6,
+   "largest": [
+    "models/tangram/locator.onnx 23.2 MB",
+    "models/tangram/reader.int8.onnx 12 MB",
+    "ort/ort-wasm-simd-threaded.asyncify.wasm 7.3 MB",
+    "solver/tangram-cube-extreme/large.int8.onnx 2.9 MB",
+    "solver/tangram-cube-extreme/small.int8.onnx 2.6 MB",
+    "assets/index-BuIGSdXX.js 0.2 MB",
+    "solver/tangram-cube-extreme/solver.bin 0.2 MB",
+    "assets/tangram-cube-extreme-CwSUrhpp.bin 0.2 MB"
+   ]
+  },
+  {
+   "puzzle": "Tangram Cube Extreme",
+   "mode": "photos",
+   "run": 2,
+   "ok": true,
+   "loadS": 0.1,
+   "scan": "20261115-153213-1d5b1d",
+   "photosS": 4,
+   "readS": 4.3,
+   "verdict": "IS IT A REAL PUZZLE? Yes: every piece is there once, and moves can reach this state. Read in 0.5 s · 3 fixed by the decoder · 21 to check Yo",
+   "checkS": 0.1,
+   "solveS": 13.8,
+   "summary": "88 moves (94 steps of 60° or flips), found in 13.2 s and checked on the scanner's model and this 3D model.",
+   "solverS": 13.2,
+   "errors": [
+    "The Cross-Origin-Opener-Policy header has been ignored, because the URL's origin was untrustworthy. It was defined either in the final response or a redirect. Please deliver the response using the HTTPS protocol. You can also use the 'localhost' origin instead. See https://www.w3.org/TR/powerful-features/#potentially-trustworthy-origin and https://html.spec.whatwg.org/#the-cross-origin-opener-policy-header."
+   ],
+   "downloadedMB": 0,
+   "largest": []
+  },
+  {
+   "puzzle": "Maltese Gear Cube",
+   "mode": "typed",
+   "run": 1,
+   "ok": true,
+   "loadS": 0.1,
+   "env": {
+    "crossOriginIsolated": false,
+    "cpus": 16,
+    "memoryGB": null,
+    "webgpu": false,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.8219.4 Safari/537.36"
+   },
+   "verdict": "IS IT A REAL PUZZLE? Yes: every piece is there once, and moves can reach this arrangement.",
+   "checkS": 1.2,
+   "solveS": 97,
+   "summary": "454 quarter turns (392 face turns), found in 84.0 s and checked on the solver's model and this 3D model.",
+   "solverS": 84,
+   "errors": [
+    "The Cross-Origin-Opener-Policy header has been ignored, because the URL's origin was untrustworthy. It was defined either in the final response or a redirect. Please deliver the response using the HTTPS protocol. You can also use the 'localhost' origin instead. See https://www.w3.org/TR/powerful-features/#potentially-trustworthy-origin and https://html.spec.whatwg.org/#the-cross-origin-opener-policy-header."
+   ],
+   "downloadedMB": 76,
+   "largest": [
+    "models/maltese/locator.onnx 23.2 MB",
+    "solver/maltese-gear-cube/solver.bin 20.8 MB",
+    "models/maltese/reader.int8.onnx 17 MB",
+    "ort/ort-wasm-simd-threaded.asyncify.wasm 7.3 MB",
+    "solver/maltese-gear-cube/ring.int8.onnx 4.2 MB",
+    "solver/maltese-gear-cube/gear_col.int8.onnx 2.6 MB",
+    "assets/maltese-gear-cube-COqFklLr.bin 0.6 MB",
+    "assets/index-BuIGSdXX.js 0.2 MB"
+   ]
+  },
+  {
+   "puzzle": "Maltese Gear Cube",
+   "mode": "typed",
+   "run": 2,
+   "ok": true,
+   "loadS": 0.3,
+   "verdict": "IS IT A REAL PUZZLE? Yes: every piece is there once, and moves can reach this arrangement.",
+   "checkS": 1.1,
+   "solveS": 91,
+   "summary": "454 quarter turns (392 face turns), found in 82.1 s and checked on the solver's model and this 3D model.",
+   "solverS": 82.1,
+   "errors": [
+    "The Cross-Origin-Opener-Policy header has been ignored, because the URL's origin was untrustworthy. It was defined either in the final response or a redirect. Please deliver the response using the HTTPS protocol. You can also use the 'localhost' origin instead. See https://www.w3.org/TR/powerful-features/#potentially-trustworthy-origin and https://html.spec.whatwg.org/#the-cross-origin-opener-policy-header."
+   ],
+   "downloadedMB": 0,
+   "largest": []
+  },
+  {
+   "puzzle": "Maltese Gear Cube",
+   "mode": "photos",
+   "run": 1,
+   "ok": true,
+   "loadS": 0.1,
+   "scan": "20261114-225721-c5438f",
+   "photosS": 4.7,
+   "readS": 3.8,
+   "verdict": "IS IT A REAL PUZZLE? Yes: every piece is there once, and moves can reach this arrangement. Read in 0.7 s · 3 fixed by the decoder · 9 to che",
+   "checkS": 0,
+   "solveS": 93.5,
+   "summary": "447 quarter turns (383 face turns), found in 84.8 s and checked on the solver's model and this 3D model.",
+   "solverS": 84.8,
+   "errors": [
+    "The Cross-Origin-Opener-Policy header has been ignored, because the URL's origin was untrustworthy. It was defined either in the final response or a redirect. Please deliver the response using the HTTPS protocol. You can also use the 'localhost' origin instead. See https://www.w3.org/TR/powerful-features/#potentially-trustworthy-origin and https://html.spec.whatwg.org/#the-cross-origin-opener-policy-header."
+   ],
+   "downloadedMB": 76,
+   "largest": [
+    "models/maltese/locator.onnx 23.2 MB",
+    "solver/maltese-gear-cube/solver.bin 20.8 MB",
+    "models/maltese/reader.int8.onnx 17 MB",
+    "ort/ort-wasm-simd-threaded.asyncify.wasm 7.3 MB",
+    "solver/maltese-gear-cube/ring.int8.onnx 4.2 MB",
+    "solver/maltese-gear-cube/gear_col.int8.onnx 2.6 MB",
+    "assets/maltese-gear-cube-COqFklLr.bin 0.6 MB",
+    "assets/index-BuIGSdXX.js 0.2 MB"
+   ]
+  },
+  {
+   "puzzle": "Maltese Gear Cube",
+   "mode": "photos",
+   "run": 2,
+   "ok": true,
+   "loadS": 0.4,
+   "scan": "20261114-225721-c5438f",
+   "photosS": 4.6,
+   "readS": 3.6,
+   "verdict": "IS IT A REAL PUZZLE? Yes: every piece is there once, and moves can reach this arrangement. Read in 0.7 s · 3 fixed by the decoder · 9 to che",
+   "checkS": 0,
+   "solveS": 92.8,
+   "summary": "447 quarter turns (383 face turns), found in 84.8 s and checked on the solver's model and this 3D model.",
+   "solverS": 84.8,
+   "errors": [
+    "The Cross-Origin-Opener-Policy header has been ignored, because the URL's origin was untrustworthy. It was defined either in the final response or a redirect. Please deliver the response using the HTTPS protocol. You can also use the 'localhost' origin instead. See https://www.w3.org/TR/powerful-features/#potentially-trustworthy-origin and https://html.spec.whatwg.org/#the-cross-origin-opener-policy-header."
+   ],
+   "downloadedMB": 0,
+   "largest": []
+  },
+  {
+   "puzzle": "Curvy Copter Plus",
+   "mode": "typed",
+   "run": 1,
+   "ok": true,
+   "loadS": 0.1,
+   "env": {
+    "crossOriginIsolated": false,
+    "cpus": 16,
+    "memoryGB": null,
+    "webgpu": false,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.8219.4 Safari/537.36"
+   },
+   "verdict": "IS IT A REAL PUZZLE? Yes: every piece is there once, and the solver found the way back to the cube shape.",
+   "checkS": 9.8,
+   "solveS": 16.9,
+   "summary": "149 moves (the first 21 bring it back to the cube shape), found in 3.8 s and checked on the solver's legality oracle.",
+   "solverS": 3.8,
+   "errors": [
+    "The Cross-Origin-Opener-Policy header has been ignored, because the URL's origin was untrustworthy. It was defined either in the final response or a redirect. Please deliver the response using the HTTPS protocol. You can also use the 'localhost' origin instead. See https://www.w3.org/TR/powerful-features/#potentially-trustworthy-origin and https://html.spec.whatwg.org/#the-cross-origin-opener-policy-header."
+   ],
+   "downloadedMB": 58,
+   "largest": [
+    "models/curvy/locator.onnx 23.2 MB",
+    "models/curvy/reader.int8.onnx 12 MB",
+    "ort/ort-wasm-simd-threaded.asyncify.wasm 7.3 MB",
+    "solver/curvy-copter-plus/curvy_oracle.bin 3.7 MB",
+    "solver/curvy-copter-plus/shape.int8.onnx 3.6 MB",
+    "solver/curvy-copter-plus/orbit14_full.int8.onnx 2.7 MB",
+    "solver/curvy-copter-plus/orbit13_full.int8.onnx 2.5 MB",
+    "assets/highs-Disf5p7n.wasm 1.4 MB"
+   ]
+  },
+  {
+   "puzzle": "Curvy Copter Plus",
+   "mode": "typed",
+   "run": 2,
+   "ok": true,
+   "loadS": 0.4,
+   "verdict": "IS IT A REAL PUZZLE? Yes: every piece is there once, and the solver found the way back to the cube shape.",
+   "checkS": 9.4,
+   "solveS": 17.3,
+   "summary": "149 moves (the first 21 bring it back to the cube shape), found in 3.9 s and checked on the solver's legality oracle.",
+   "solverS": 3.9,
+   "errors": [
+    "The Cross-Origin-Opener-Policy header has been ignored, because the URL's origin was untrustworthy. It was defined either in the final response or a redirect. Please deliver the response using the HTTPS protocol. You can also use the 'localhost' origin instead. See https://www.w3.org/TR/powerful-features/#potentially-trustworthy-origin and https://html.spec.whatwg.org/#the-cross-origin-opener-policy-header."
+   ],
+   "downloadedMB": 0,
+   "largest": []
+  },
+  {
+   "puzzle": "Curvy Copter Plus",
+   "mode": "photos",
+   "run": 1,
+   "ok": true,
+   "loadS": 0.1,
+   "scan": "20261218-224102-1af6df",
+   "photosS": 7,
+   "readS": 12.6,
+   "verdict": "IS IT A REAL PUZZLE? Every piece fits, with nothing overlapping. The puzzle is jumbled, so whether moves can reach this shape is checked by ",
+   "checkS": 0,
+   "solveS": 46.7,
+   "summary": "278 moves (the first 15 bring it back to the cube shape), found in 27.5 s and checked on the solver's legality oracle.",
+   "solverS": 27.5,
+   "errors": [
+    "The Cross-Origin-Opener-Policy header has been ignored, because the URL's origin was untrustworthy. It was defined either in the final response or a redirect. Please deliver the response using the HTTPS protocol. You can also use the 'localhost' origin instead. See https://www.w3.org/TR/powerful-features/#potentially-trustworthy-origin and https://html.spec.whatwg.org/#the-cross-origin-opener-policy-header."
+   ],
+   "downloadedMB": 58,
+   "largest": [
+    "models/curvy/locator.onnx 23.2 MB",
+    "models/curvy/reader.int8.onnx 12 MB",
+    "ort/ort-wasm-simd-threaded.asyncify.wasm 7.3 MB",
+    "solver/curvy-copter-plus/curvy_oracle.bin 3.7 MB",
+    "solver/curvy-copter-plus/shape.int8.onnx 3.6 MB",
+    "solver/curvy-copter-plus/orbit14_full.int8.onnx 2.7 MB",
+    "solver/curvy-copter-plus/orbit13_full.int8.onnx 2.5 MB",
+    "assets/highs-Disf5p7n.wasm 1.4 MB"
+   ]
+  },
+  {
+   "puzzle": "Curvy Copter Plus",
+   "mode": "photos",
+   "run": 2,
+   "ok": true,
+   "loadS": 0.5,
+   "scan": "20261218-224102-1af6df",
+   "photosS": 7,
+   "readS": 11.6,
+   "verdict": "IS IT A REAL PUZZLE? Every piece fits, with nothing overlapping. The puzzle is jumbled, so whether moves can reach this shape is checked by ",
+   "checkS": 0,
+   "solveS": 46.1,
+   "summary": "278 moves (the first 15 bring it back to the cube shape), found in 27.4 s and checked on the solver's legality oracle.",
+   "solverS": 27.4,
+   "errors": [
+    "The Cross-Origin-Opener-Policy header has been ignored, because the URL's origin was untrustworthy. It was defined either in the final response or a redirect. Please deliver the response using the HTTPS protocol. You can also use the 'localhost' origin instead. See https://www.w3.org/TR/powerful-features/#potentially-trustworthy-origin and https://html.spec.whatwg.org/#the-cross-origin-opener-policy-header."
+   ],
+   "downloadedMB": 0,
+   "largest": []
+  }
+ ]
+}

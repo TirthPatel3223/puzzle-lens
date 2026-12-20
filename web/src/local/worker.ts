@@ -36,6 +36,8 @@ function configure(b: string, search: string): void {
   params = new URLSearchParams(search);
   // The runtime's loader and WebAssembly come from ort/ (see vite.config.ts), never from the app's bundle.
   ort.env.wasm.wasmPaths = new URL('ort/', base).href;
+  // Only real errors in the visitor's console (not the runtime's notes on which nodes run where).
+  ort.env.logLevel = 'error';
   const threads = Number(params.get('threads')) || Math.min(4, navigator.hardwareConcurrency || 1);
   ort.env.wasm.numThreads = globalThis.crossOriginIsolated ? threads : 1;
   setHighsLocator(() => new URL(highsWasm, base).href);

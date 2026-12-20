@@ -111,6 +111,9 @@ button:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 
 .photos { display: flex; flex-direction: column; gap: 14px; }
 .photos.is-locked .photos__top, .photos.is-locked .slots { opacity: 0.45; pointer-events: none; }
 .download[hidden] { display: none; }
+.download--kept { padding: 8px 14px; box-shadow: none; }
+.download--kept .download__text { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); }
+.download__tick { color: #15803d; font-weight: 750; }
 .download__text { margin: 0; font-size: 14px; line-height: 1.5; }
 .download .actions { margin-top: 12px; }
 .download__bar { height: 10px; margin: 4px 0 10px; border-radius: 999px; background: var(--fill); overflow: hidden; }

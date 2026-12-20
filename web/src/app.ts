@@ -377,6 +377,20 @@ export class App {
     if (this.files(d.id).state === 'starting') await this.start(d);
   }
 
+  /** Delete this puzzle's files from this browser (the visitor asked to): it shows its download button again. */
+  async removeFiles(): Promise<void> {
+    const d = this.driver, f = this.files(d.id);
+    if (f.state !== 'ready' && f.state !== 'error' && f.state !== 'missing') return;
+    try {
+      const s = await d.api.forgetFiles();
+      Object.assign(f, { state: 'missing', done: s.have, total: s.total, error: undefined });
+      this.toast(`The networks for ${d.title} were removed from this browser.`, 'info');
+    } catch (err) {
+      this.error(err);
+    }
+    this.filesChanged(d.id);
+  }
+
   /** Start the puzzle's networks from the downloaded files (and ONNX Runtime's own WebAssembly): photos are taken once
    * they run, so the first one is read at once. */
   private async start(d: Driver): Promise<void> {

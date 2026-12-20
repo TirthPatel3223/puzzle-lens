@@ -230,6 +230,16 @@ export async function filesState(assets: readonly Asset[]): Promise<FilesState> 
   return { total: assets.reduce((s, a) => s + a.size, 0), have, files: assets.length };
 }
 
+/** Delete a puzzle's files from this browser (every version of each, for any device). */
+export async function forgetPuzzle(puzzle: string): Promise<void> {
+  const mine = (path: string) => path.startsWith(`/models/${visionDir(puzzle)}/`) || path.startsWith(`/solver/${puzzle}/`);
+  const root = new URL(base).pathname.replace(/\/$/, '');
+  const rel = (url: string) => new URL(url).pathname.slice(root.length);
+  for (const k of [...memory.keys()]) if (mine(rel(k))) memory.delete(k);
+  const s = await store();
+  if (s) for (const k of await s.keys()) if (mine(rel(k.url))) await s.delete(k);
+}
+
 /** Download what is missing of these files; progress counts the whole puzzle (what was kept already is done). */
 export async function fetchAll(assets: readonly Asset[], onProgress: (p: Progress) => void): Promise<void> {
   const before = await filesState(assets);

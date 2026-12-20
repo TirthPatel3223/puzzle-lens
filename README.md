@@ -21,7 +21,35 @@ Take six photos of a scrambled puzzle, one per face, in any order and any way up
 
 Everything runs in the browser, on the visitor's own device: the app (TypeScript + three.js) reads the photos (the networks on ONNX Runtime Web, the decoders in TypeScript) and solves the puzzle (the ladder solvers' exact tables and Q-networks, exported from Cube_Solving_Pipeline). The built app is static files: no server.
 
-This branch is the website. The local version, with a Python server that solves on a GPU, and the tools that make this site's networks and solver files, is on branch [`slim-app`](../../tree/slim-app).
+This branch, `production`, is the website. The local version, with a Python server, and the tools that make and publish this site's networks and solver files, are on branch [`slim-app`](../../tree/slim-app). See [Branches](#branches-keep-all-four) for what every branch is for.
+
+## Branches: keep all four
+
+This repository has four branches. Each holds something the others do not, so **do not delete any of them**.
+
+| Branch | What it holds | Used for | If it were deleted |
+|---|---|---|---|
+| [`production`](../../tree/production) | The website: the browser app only (`web/`), no Python. Vercel deploys it to [puzzle-lens.vercel.app](https://puzzle-lens.vercel.app). | The live site | Vercel would have nothing to build, and the site could not be updated. |
+| [`slim-app`](../../tree/slim-app) | The same app with a local Python server (FastAPI, PyTorch). It also holds the tools that make and publish the website's networks and solver files (`tools/export_onnx.py`, `quantize_onnx.py`, `export_solver.py`, `release_assets.py`) and the web tests' fixtures. | Running the app locally; new networks for the site after retraining | New networks could no longer be made or published for the site. |
+| [`full-version`](../../tree/full-version) | The research pipeline: the synthetic photo studio, dataset rendering, and the training, evaluation and ladder import scripts. | Retraining | Its commits would survive in the other branches' history, but nothing would point to the training code any more. |
+| [`main`](../../tree/main) | The unified app that `slim-app` and `production` both grew from. It is GitHub's default branch. | The repository's front page | GitHub would need a different default branch. |
+
+The history runs `full-version` → `main` → `slim-app` and `production`.
+
+### How the networks and solver files reach the website
+
+They are about 300 MB, so no branch keeps them in git. They are made and published from `slim-app`:
+
+1. **Train.** Train the scanner networks with `full-version`, then copy the checkpoints into `data/checkpoints/` on `slim-app`. The solvers' Q-networks come from the separate Cube_Solving_Pipeline project (its `data/qrung/`).
+2. **Export** (on `slim-app`). `export_onnx.py`, `quantize_onnx.py` and `export_solver.py` write the files straight into a `production` checkout's `web/public/models/` and `web/public/solver/`.
+3. **Publish** (on `slim-app`). Run `python tools/release_assets.py --web <production checkout>/web --upload`. It uploads the files to two places:
+   - the Hugging Face repository [`TirthPatel3223/puzzle-lens-assets`](https://huggingface.co/TirthPatel3223/puzzle-lens-assets), which visitors' browsers download from;
+   - a GitHub release `assets-<date>` of this repository, the backup that `npm run assets` on `production` downloads for local builds and the Docker test.
+
+   Then it downloads every file back from Hugging Face and checks it. Last, it writes `web/assets.json`, with every file's size and SHA-256 and `"cdn"`, the Hugging Face commit it made.
+4. **Deploy** (on `production`). Commit `web/assets.json` and push. Vercel builds the site. A visitor's browser downloads a puzzle's files from that Hugging Face commit when they press *Download the networks*.
+
+Keep the Hugging Face repository and the GitHub releases too. The deployed site reads its files from the Hugging Face commit named in `web/assets.json`, and older `assets.json` files name older releases.
 
 ## Supported puzzles
 
@@ -35,6 +63,7 @@ The Tangram Cube Extreme changes shape as you turn it, and the Curvy Copter Plus
 
 ## Contents
 
+- [Branches: keep all four](#branches-keep-all-four)
 - [How it works](#how-it-works)
 - [Highlights](#highlights)
 - [Quick start](#quick-start)
@@ -89,7 +118,7 @@ npm run assets -- --check    # only check
 
 The deployed site does not serve these files itself. Visitors download them from the Hugging Face repository [`TirthPatel3223/puzzle-lens-assets`](https://huggingface.co/TirthPatel3223/puzzle-lens-assets), at the commit that `"cdn"` in `web/assets.json` names (see *What runs where* below). So Vercel only runs `npm run build`. The Docker `site` image still runs `npm run assets`, so that `?cdn=0` can test the site's own copies.
 
-**Make new ones** (after retraining): they are made from the trained checkpoints and ladders on branch [`slim-app`](../../tree/slim-app), with its tools writing straight into this checkout, and then published as a new release:
+**Make new ones** (after retraining): they are made from the trained checkpoints and ladders on branch [`slim-app`](../../tree/slim-app), with its tools writing straight into this checkout, and then published (see [How the networks and solver files reach the website](#how-the-networks-and-solver-files-reach-the-website)):
 
 ```bash
 # in a checkout of branch slim-app, with its data/ (see its README)
@@ -97,17 +126,11 @@ pip install -e ".[export]"
 python tools/export_onnx.py --out <this checkout>/web/public/models
 python tools/quantize_onnx.py --out <this checkout>/web/public/models     # 8-bit readers for computers without WebGPU
 python tools/export_solver.py --pipeline ../Cube_Solving_Pipeline --out <this checkout>/web/public/solver
-python tools/release_assets.py --web <this checkout>/web --upload          # a new release (tag assets-<date>), and web/assets.json
+gh auth login; hf auth login                                                # once
+python tools/release_assets.py --web <this checkout>/web --upload          # Hugging Face + a GitHub release, checked; writes web/assets.json
 ```
 
-Then put the same files on Hugging Face, laid out like `web/public` (the `models/` and `solver/` folders), and point `"cdn"` in the new `web/assets.json` at that commit, `https://huggingface.co/TirthPatel3223/puzzle-lens-assets/resolve/<commit>/`:
-
-```bash
-hf auth login                                        # once
-hf upload TirthPatel3223/puzzle-lens-assets web/public . --include "models/**" --include "solver/**" --exclude "*.part"
-```
-
-Then commit the new `web/assets.json` here. A release's files never change, so going back is checking out an older `web/assets.json`.
+Then commit the new `web/assets.json` here and push: Vercel deploys it. A release's files never change, so going back is checking out an older `web/assets.json`.
 
 `export_solver.py` packs each ladder (each rung's moves and exact tables) with Cube_Solving_Pipeline's browser networks (`data/qrung/.../onnx`: one Q-and-V network per learned rung; the Curvy Copter Plus's shape network and legality oracle). It checks every rung against the pipeline's own (the networks were trained on them), walks every exact table from sample states, and checks the Curvy oracle against the solver's facts.
 
@@ -166,7 +189,7 @@ Pick the puzzle in the drop-down at the top of the side panel. Then there are th
 - **Square-on, filling most of the frame**, with the face's edges in view. Hold the cube or set it on a table, and keep your fingers off the face's edges.
 - **Even light**, without strong glare on the stickers.
 - **Webcam mode** has a square guide, a focus meter and <kbd>Space</kbd> to capture. The preview is mirrored for a front camera (**Mirror** flips it); the saved photos never are.
-- **Auto-capture:** the guide turns **green** when the networks find one new face that fills the square, holds steady and is read confidently. After 3 seconds of green, the photo is taken. Otherwise the guide turns **red** and shows the reason. The thresholds are in `web/src/photos.ts`.
+- **Auto-capture:** the guide turns **green** when the networks find one new face that fills the square, holds steady and is read confidently. The photo is taken on the second green check in a row (about half a second; the second check makes sure the cube has stopped). Otherwise the guide turns **red** and shows the reason. The thresholds are in `web/src/photos.ts`.
 
 Or **type in a state** you already have: the Maltese solver's 144-entry array, Tangram moves from solved, or a Curvy Copter Plus pose list.
 

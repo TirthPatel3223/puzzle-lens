@@ -19,7 +19,7 @@
 import * as ort from 'onnxruntime-web/webgpu';
 import highsWasm from 'highs/runtime?url';
 import { setHighsLocator } from './curvy/decode';
-import { bytes, fetchAll, filesState, listed, puzzleFiles, setBase } from './files';
+import { bytes, fetchAll, filesState, forgetPuzzle, listed, puzzleFiles, setBase } from './files';
 import type { P2, Picture } from './cv';
 import { resizeArea } from './cv';
 import { type PuzzleService, type Shot, curvyService, malteseService, tangramService } from './services';
@@ -265,6 +265,9 @@ async function handle(msg: any, pictures: Pictures): Promise<unknown> {
       } catch (err) {
         throw new UserError(`The download stopped: ${err instanceof Error ? err.message : String(err)}`, 503);
       }
+      return filesState(await needed(msg.puzzle));
+    case 'forget-files':
+      await forgetPuzzle(msg.puzzle);
       return filesState(await needed(msg.puzzle));
     case 'load':
       await s().load();

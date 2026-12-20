@@ -159,6 +159,8 @@ export function puzzleApi(id: string) {
     files: () => ask<FilesState>('files', { puzzle: id }),
     /** Download what is missing (progress comes as 'download-progress' events on the document). */
     download: () => ask<FilesState>('download', { puzzle: id }),
+    /** Delete this puzzle's files from this browser. */
+    forgetFiles: () => ask<FilesState>('forget-files', { puzzle: id }),
     loadVision: () => ask<{ backend: string }>('load', { puzzle: id }).then(loaded, failed),
     locate: (photo: Blob, _name: string): Promise<Located> =>
       ask<Located & { backend: string }>('locate', { puzzle: id, photoId: photoId(photo), blob: photo }).then((r) => (loaded(r), r), failed),

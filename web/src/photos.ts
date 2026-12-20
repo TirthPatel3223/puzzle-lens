@@ -41,7 +41,7 @@ export class PhotosScreen implements Screen {
   private focusTimer = 0;
   /** Bumped whenever the webcam is opened or closed: work for an older webcam session stops. */
   private camGen = 0;
-  /** Take the photo by itself after the outline has been green for LIVE.holdMs. */
+  /** Take the photo by itself once LIVE.holdChecks checks in a row are green. */
   private auto = true;
   private readonly hold = new HoldTimer();
   private lastCheck: { at: number; checked: Checked; verdict: Verdict } | null = null;
@@ -96,10 +96,16 @@ export class PhotosScreen implements Screen {
       this.typedBtn.disabled = !ready;
       this.typedBtn.title = ready ? '' : 'Download this puzzle’s networks first (its decoder and solver use them)';
     }
-    this.gateEl.hidden = ready;
-    if (ready) return void this.gateEl.replaceChildren();
     const mb = (b: number, digits = 0) => (b / 1e6).toFixed(digits);
     const title = this.app.driver.title;
+    this.gateEl.classList.toggle('download--kept', ready);
+    if (ready) {
+      // Kept from an earlier visit (or just downloaded): say so, so the missing button is no surprise.
+      const line = h('p', 'download__text', `<span class="download__tick" aria-hidden="true">✓</span> The networks for ${escapeHtml(title)} are in this browser${f.total ? ` (${mb(f.total)} MB)` : ''}.`);
+      line.append(button('Remove', 'btn btn--ghost btn--sm', () => void this.app.removeFiles(), 'Delete them from this browser (you can download them again)'));
+      this.gateEl.replaceChildren(line);
+      return;
+    }
     const left = Math.max(0, f.total - f.done);
     if (f.state === 'checking') {
       this.gateEl.replaceChildren(h('p', 'download__text', '<span class="spinner"></span> Looking for this puzzle’s networks in this browser…'));
@@ -403,7 +409,7 @@ export class PhotosScreen implements Screen {
         this.hold.reset();
         showAuto();
       },
-      `Take the photo by itself once the outline has been green for ${LIVE.holdMs / 1000} seconds`,
+      'Take the photo by itself as soon as the face is readable and the cube is still',
     );
     const showAuto = () => {
       autoBtn.classList.toggle('is-on', this.auto);
@@ -511,7 +517,7 @@ export class PhotosScreen implements Screen {
             previous = checked.reading ? checked.quad : null;
             this.liveNote = null;
             this.lastCheck = { at: now, checked, verdict };
-            this.hold.update(verdict.state === 'good', now);
+            this.hold.update(verdict.state === 'good');
           }
         } catch (err) {
           if (gen !== this.camGen) return;
@@ -564,9 +570,8 @@ export class PhotosScreen implements Screen {
     } else if (this.hold.green) {
       state = 'good';
       if (this.auto) {
-        progress = this.hold.progress(now);
-        text = `Hold still… ${Math.max(1, Math.ceil(((1 - progress) * LIVE.holdMs) / 1000))}`;
-        // Taken only on a good check (a forgiven bad one waits for the next).
+        progress = this.hold.progress();
+        text = 'Hold still…';
         if (progress >= 1 && check.verdict.state === 'good') {
           this.capture();
           return;
@@ -787,10 +792,10 @@ const LIVE = {
   edgeMargin: 0.01,
   /** Between two checks, no corner may move more than this fraction of the face's side. */
   maxShift: 0.04,
-  /** How long the outline must stay green before the photo is taken. */
-  holdMs: 3000,
-  /** One bad check in a run of good ones is forgiven (a single misread frame does not restart the count). */
-  forgive: 1,
+  /** Green checks in a row before the photo is taken. A green check is a readable face, in the square, not one
+   * already taken, and not moved since the check before; the second one in a row makes sure the cube has stopped (the
+   * first may have had nothing before it to compare with). About a quarter of a second apart on a GPU. */
+  holdChecks: 2,
 } as const;
 
 /** A rectangle in fractions of the picture. */
@@ -855,35 +860,26 @@ function judge(
   return { state: 'good', message: 'Hold still' };
 }
 
-/** How long the outline has been green (with one bad check forgiven), and whether it is green now. */
+/** How many checks in a row have been green, and whether it is green now. */
 class HoldTimer {
-  private since: number | null = null;
-  private misses = 0;
+  private goods = 0;
 
   /** Feed one check; true while the outline is green. */
-  update(good: boolean, now: number): boolean {
-    if (good) {
-      this.misses = 0;
-      if (this.since === null) this.since = now;
-      return true;
-    }
-    this.misses++;
-    if (this.since !== null && this.misses <= LIVE.forgive) return true;
-    this.since = null;
-    return false;
+  update(good: boolean): boolean {
+    this.goods = good ? this.goods + 1 : 0;
+    return good;
   }
 
   get green(): boolean {
-    return this.since !== null;
+    return this.goods > 0;
   }
 
   /** 0 to 1: how much of the hold is done. */
-  progress(now: number): number {
-    return this.since === null ? 0 : Math.min(1, (now - this.since) / LIVE.holdMs);
+  progress(): number {
+    return Math.min(1, this.goods / LIVE.holdChecks);
   }
 
   reset(): void {
-    this.since = null;
-    this.misses = 0;
+    this.goods = 0;
   }
 }

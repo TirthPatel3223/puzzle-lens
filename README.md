@@ -425,7 +425,7 @@ cd web && npm run dev              # app on http://localhost:5173 with hot reloa
 
 Set `CUBE_SCANNER_DATA` to keep checkpoints and ladders outside the repository (default: `data/`).
 
-### Files for the website (branch `worktree-browser-vision-decode`)
+### Files for the website (branch `production`)
 
 The website is a separate, web-only branch: it reads photos and solves in the browser, with no server. Its networks and solvers are made here, from the checkpoints and ladders in `data/` (`pip install -e ".[export]"` first):
 
@@ -434,6 +434,7 @@ The website is a separate, web-only branch: it reads photos and solves in the br
 | `python tools/export_onnx.py --out <web>/public/models` | the vision networks as ONNX (float16 weights) |
 | `python tools/quantize_onnx.py --out <web>/public/models` | 8-bit readers for computers without WebGPU (calibrated on `data/real` scans) |
 | `python tools/export_solver.py --pipeline ../Cube_Solving_Pipeline --out <web>/public/solver` | each ladder (moves, exact tables), the pipeline's Q-networks, the Curvy shape network and legality oracle |
+| `python tools/release_assets.py --web <web> --upload` | publishes `models/` and `solver/` as a GitHub release (tag `assets-<date>`) and writes `<web>/assets.json`, which the site's build downloads them by: commit it on branch `production` |
 | `python tools/make_fixtures.py`, `python tools/make_scan_fixtures.py <dir>` | the web tests' fixtures: Python answers the TypeScript ports are checked against |
 
 `<web>` is the website checkout's `web/` folder.

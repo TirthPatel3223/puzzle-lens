@@ -65,7 +65,7 @@ async function wasmSession(puzzle: string, name: string): Promise<ort.InferenceS
   try {
     return await ort.InferenceSession.create(url, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
   } catch (err) {
-    throw new UserError(`The networks could not be loaded (${url}): ${err}. Export them with  python tools/export_onnx.py  (see the README).`, 503);
+    throw new UserError(`The networks could not be loaded (${url}): ${err}. Make them with tools/export_onnx.py on branch slim-app (see the README).`, 503);
   }
 }
 
@@ -136,7 +136,7 @@ async function qvNet(puzzle: string, files: { fp32: string; int8: string }): Pro
   const name = params.get('qnet') === 'fp32' ? files.fp32 : files.int8;
   const url = new URL(`solver/${puzzle}/${name}`, base).href;
   const s = await oneAtATime(() => ort.InferenceSession.create(url, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' })).catch((err) => {
-    throw new UserError(`The solver's network could not be loaded (${url}): ${err}. Export it with  python tools/export_solver.py  (see the README).`, 503);
+    throw new UserError(`The solver's network could not be loaded (${url}): ${err}. Make it with tools/export_solver.py on branch slim-app (see the README).`, 503);
   });
   return {
     async run(x, n, S) {

@@ -1,5 +1,5 @@
 /**
- * The browser vision against the Python vision on real scans (SCAN_FIXTURES from tools/make_scan_fixtures.py; skipped
+ * The browser vision against the Python vision on real scans (SCAN_FIXTURES from tools/make_scan_fixtures.py on branch slim-app; skipped
  * without it or without the ONNX models): keypoints, a one-look reading at the same keypoints, and the scan's answer.
  */
 import { describe, expect, it } from 'vitest';

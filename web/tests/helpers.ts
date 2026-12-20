@@ -21,7 +21,7 @@ export const nodeLoader: NetworkLoader = async (puzzle, name) => {
   return net;
 };
 
-/** SCAN_FIXTURES/<puzzle>/<scan>/ from tools/make_scan_fixtures.py. */
+/** SCAN_FIXTURES/<puzzle>/<scan>/ from tools/make_scan_fixtures.py (branch slim-app). */
 export function scanFixtures(key: string): { id: string; images: Picture[]; python: any }[] {
   const root = process.env.SCAN_FIXTURES;
   if (!root || !existsSync(join(root, key))) return [];

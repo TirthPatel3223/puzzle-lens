@@ -287,7 +287,7 @@ export class App {
       const vision = v.error ? 'the networks failed to load' : v.loaded ? `photos are read in this browser (${v.device ?? 'ready'})` : 'the networks load in this browser on the first photo';
       const solver = {
         'not-loaded': 'the solver loads here on the first solve', loading: 'the solver is loading', ready: 'the solver is ready, here too',
-        missing: 'the solver is not exported (python tools/export_solver.py)', error: 'the solver failed to load',
+        missing: 'the solver is not installed (web/public/solver)', error: 'the solver failed to load',
       }[ph.solver.state];
       p.textContent = `${vision[0].toUpperCase()}${vision.slice(1)}; ${solver}.`;
     }

@@ -1,6 +1,6 @@
 /**
  * The in-browser solvers end to end, on onnxruntime-node with the 8-bit networks as the page runs them (web/public/
- * solver from tools/export_solver.py; skipped without it): random scrambles of each puzzle are solved, and each
+ * solver from tools/export_solver.py on branch slim-app; skipped without it): random scrambles of each puzzle are solved, and each
  * solution is replayed (the solvers refuse one that does not replay; here it is replayed once more independently).
  * SOLVER_N=<n> solves more scrambles per puzzle.
  */

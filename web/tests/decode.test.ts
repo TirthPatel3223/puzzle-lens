@@ -1,4 +1,4 @@
-/** The browser decoders against the Python ones (fixtures from tools/make_fixtures.py). */
+/** The browser decoders against the Python ones (fixtures from tools/make_fixtures.py on branch slim-app). */
 import { describe, expect, it } from 'vitest';
 import maltese from './fixtures/decode-maltese.json';
 import tangram from './fixtures/decode-tangram.json';

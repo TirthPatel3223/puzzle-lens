@@ -1,6 +1,6 @@
 /**
  * The subgroup-ladder solver in the browser (scanner/ladder.py ``Ladder.solve``), from the tables tools/export_solver.py
- * writes (web/public/solver/<puzzle>/solver.json and solver.bin).
+ * (branch slim-app) writes (web/public/solver/<puzzle>/solver.json and solver.bin).
  *
  * A visible state is read as labelled pieces; each rung puts some features of the pieces right, either from an exact
  * table (each state's distance by its rank: any move whose child is exactly its cost closer is on a cheapest path) or

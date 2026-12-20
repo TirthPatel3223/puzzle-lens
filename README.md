@@ -4,10 +4,9 @@
 
 **Photograph a scrambled twisty puzzle. Check it in 3D. Follow the solution move by move.**
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.2%2B-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-backend-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-three.js-3178C6?logo=typescript&logoColor=white)](https://threejs.org/)
+[![ONNX Runtime Web](https://img.shields.io/badge/ONNX%20Runtime-Web-005CED?logo=onnx&logoColor=white)](https://onnxruntime.ai/)
+[![No server](https://img.shields.io/badge/runs-in%20the%20browser-0b7a75)](#quick-start)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 <br>
@@ -21,6 +20,8 @@
 Take six photos of a scrambled puzzle, one per face, in any order and any way up. Puzzle Lens reads every sticker with neural networks trained only on synthetic renders. It works out which photo shows which face and snaps the readings to the most likely *legal* state. You can check the result on an exact 3D model of the puzzle, and a hierarchical subgroup solver then plays a verified solution back in 3D.
 
 Everything runs in the browser, on the visitor's own device: the app (TypeScript + three.js) reads the photos (the networks on ONNX Runtime Web, the decoders in TypeScript) and solves the puzzle (the ladder solvers' exact tables and Q-networks, exported from Cube_Solving_Pipeline). The built app is static files: no server.
+
+This branch is the website. The local version, with a Python server that solves on a GPU, and the tools that make this site's networks and solver files, is on branch [`slim-app`](../../tree/slim-app).
 
 ## Supported puzzles
 
@@ -42,7 +43,7 @@ The Tangram Cube Extreme changes shape as you turn it, and the Curvy Copter Plus
 - [Under the hood: Tangram Cube Extreme](#under-the-hood-tangram-cube-extreme)
 - [Under the hood: Curvy Copter Plus](#under-the-hood-curvy-copter-plus)
 - [Results](#results)
-- [Command line and HTTP API](#command-line-and-http-api)
+- [The local version](#the-local-version)
 - [Training](#training)
 - [Development](#development)
 - [Repository layout](#repository-layout)
@@ -56,7 +57,7 @@ The Tangram Cube Extreme changes shape as you turn it, and the Curvy Copter Plus
 
 ![The pipeline: six photos, find the face, flatten and cut, read stickers, fit the photos together, decode to the most likely legal state, check in 3D, solve, follow along](docs/images/pipeline.svg)
 
-**The 3D engines are the ground truth.** The 3D simulator's engines rendered the training photos (so every label is exact) and produced the sticker layouts the Python side reads and the 3D meshes the app shows (`shared/`). The browser replays every solution on the same engines before you see it.
+**The 3D engines are the ground truth.** The 3D simulator's engines rendered the training photos (so every label is exact) and produced the sticker layouts the scanner reads and the 3D meshes the app shows (`shared/`). The browser replays every solution on the same engines before you see it.
 
 ## Highlights
 
@@ -71,76 +72,34 @@ The Tangram Cube Extreme changes shape as you turn it, and the Curvy Copter Plus
 
 ## Quick start
 
-**Prerequisites:** Node.js 20.19+ to build and run the app. Python 3.10+ only to export the networks and solvers for it (once), and for the tests and tools.
-
-### 1. Install
+**Prerequisites:** Node.js 20.19+.
 
 ```bash
 git clone https://github.com/TirthPatel3223/puzzle-lens.git
-cd puzzle-lens
-
-# PyTorch first: choose the build for your machine at https://pytorch.org/get-started/locally/
-pip install torch torchvision
-pip install -e ".[test]"
-pip install pillow-heif            # optional: read iPhone photos (HEIC)
-
-cd web
+cd puzzle-lens/web
 npm install
-npm run build                      # the app (static files in web/dist)
-cd ..
 ```
 
-### 2. Get the trained models
-
-The networks and solver ladders are about 1 GB unpacked, so they are not stored in git. They belong in `data/` (or wherever `CUBE_SCANNER_DATA` points).
-
-**Option A: download them** from the [latest release](https://github.com/TirthPatel3223/puzzle-lens/releases/latest):
+**Add the networks and solvers.** They are about 260 MB, so they are not in git: the vision networks go in `web/public/models/<puzzle>/` (`locator.onnx`, `reader.onnx`, `reader.int8.onnx`) and the solvers in `web/public/solver/<puzzle id>/`. They are made from the trained checkpoints and ladders on branch [`slim-app`](../../tree/slim-app), with its tools writing straight into this checkout:
 
 ```bash
-curl -LO https://github.com/TirthPatel3223/puzzle-lens/releases/latest/download/checkpoints.zip
-curl -LO https://github.com/TirthPatel3223/puzzle-lens/releases/latest/download/ladder-maltese.zip
-curl -LO https://github.com/TirthPatel3223/puzzle-lens/releases/latest/download/ladder-tangram.zip
-
-# unpack at the repository root (each archive contains its data/... paths)
-python -m zipfile -e checkpoints.zip .
-python -m zipfile -e ladder-maltese.zip .
-python -m zipfile -e ladder-tangram.zip .
+# in a checkout of branch slim-app, with its data/ (see its README)
+pip install -e ".[export]"
+python tools/export_onnx.py --out <this checkout>/web/public/models
+python tools/quantize_onnx.py --out <this checkout>/web/public/models     # 8-bit readers for computers without WebGPU
+python tools/export_solver.py --pipeline ../Cube_Solving_Pipeline --out <this checkout>/web/public/solver
 ```
 
-> On Windows PowerShell, type `curl.exe` instead of `curl`.
+`export_solver.py` packs each ladder (each rung's moves and exact tables) with Cube_Solving_Pipeline's browser networks (`data/qrung/.../onnx`: one Q-and-V network per learned rung; the Curvy Copter Plus's shape network and legality oracle). It checks every rung against the pipeline's own (the networks were trained on them), walks every exact table from sample states, and checks the Curvy oracle against the solver's facts.
 
-| Archive | Download | Unpacked | Unpacks to |
-|---|---|---|---|
-| `checkpoints.zip` | 193 MB | ~200 MB | `data/checkpoints/` (Maltese `locator.pt`, `reader.pt`), `data/checkpoints/tangram/` |
-| `ladder-maltese.zip` | 290 MB | ~540 MB | `data/ladders/learned_r7/` |
-| `ladder-tangram.zip` | 251 MB | ~330 MB | `data/ladders/tangram_extreme/learned_r7/` |
-
-The Curvy Copter Plus's networks (`data/checkpoints/curvy/`) and solver (`data/ladders/curvy_plus/`, about 420 MB) are not in the release yet. Copy them from a machine that has them; `tools/import_ladder.py --puzzle curvy` in commit `c615d6a` assembles the solver from a Cube_Solving_Pipeline checkout.
-
-**Option B: build them yourself** with the training pipeline (see [Training](#training)).
-
-### 3. Export the networks and the solvers for the browser
-
-Photos are read and puzzles solved in the browser, so the networks are converted to ONNX once (into `web/public/models/`, about 150 MB) and the solvers exported (into `web/public/solver/`, about 110 MB with the float32 copies of the Q-networks), neither in git; then the app is built with them:
+**Run it:**
 
 ```bash
-pip install onnx onnxruntime
-python tools/export_onnx.py        # every puzzle whose checkpoints are in data/checkpoints
-python tools/quantize_onnx.py      # optional: 8-bit readers for computers without WebGPU (calibrated on data/real scans)
-python tools/export_solver.py --pipeline ../Cube_Solving_Pipeline    # the ladders here + the pipeline's Q-networks
-cd web && npm run build && cd ..
+npm run dev                        # http://localhost:5173, with hot reload
+npm run build && npm run preview   # the built site (web/dist)
 ```
 
-`export_solver.py` reads this repository's ladders (`data/ladders`: each rung's moves and exact tables) and the pipeline's browser networks (`data/qrung/.../onnx`: one Q-and-V network per learned rung; the Curvy Copter Plus's shape network and legality oracle). It checks every rung against the pipeline's own (the networks were trained on them), walks every exact table from sample states, and checks the Curvy oracle against `data/ladders/curvy_plus/facts`.
-
-### 4. Run
-
-```bash
-cd web && npm run dev              # http://localhost:5173 while developing
-cd web && npm run preview          # the built app (web/dist)
-```
-
-`web/dist` is static files: put it on any static host. Serve it with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, or WebAssembly runs on one thread (several times slower). (`python -m scanner serve` also serves it, with those headers.)
+**Deploy:** `web/dist` (with `models/` and `solver/` copied in by the build) is static files: put it on any static host. Serve it with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, or WebAssembly runs on one thread (several times slower).
 
 **What runs where.** Everything runs in the browser, on the visitor's own device, in a Web Worker: photos, the live webcam check, the scan, the legality check, the 3D model, and solving. The vision networks run on ONNX Runtime Web (on the GPU with WebGPU where the browser has it, otherwise on WebAssembly with up to 4 threads and the 8-bit readers). The solvers run on WebAssembly: each ladder rung is an exact table (a byte per state, by the state's rank) or a Q* search guided by its 8-bit Q-network (`?qnet=fp32` for the float ones). Every solution is replayed on the solver's own tables, on the scanner's model of the puzzle (the Curvy Copter Plus: move by move on its legality oracle) and on the 3D engine before you see it.
 
@@ -152,7 +111,7 @@ A visitor downloads each solver on its first use: about 28 MB for the Maltese Ge
 
 The networks load on the first photo (a few seconds). Choose the puzzle in the drop-down at the top of the side panel (or open `?puzzle=tangram-cube-extreme`).
 
-**What works without the models:**
+**What works without them:**
 
 | Missing | Still works |
 |---|---|
@@ -252,12 +211,12 @@ A solution starts with the moves that bring a jumbled puzzle back to the cube sh
 
 | Stage | What happens | Where |
 |---|---|---|
-| Find the face | `FaceLocator`: a heatmap network for the four face corners. It looks at the whole photo, then again close up. | `scanner/maltese/vision.py`, `scanner/vision.py` |
-| Flatten and cut | A homography from the corners, then 13 crops per face (4 stars, 4 gears, 4 edge halves, the centre), each turned to one canonical pose. | `scanner/<puzzle>/vision.py` |
-| Read | `SlotReader`: one ResNet trunk with a head per slot type. It outputs probabilities for each cell's colour and for each gear's colour and quarter turn, averaged over 5 slightly shifted crops. | `scanner/vision.py` |
-| Fit the photos together | Each photo could be any face, turned 4 ways (120 × 1024 arrangements). A quick score on corner and edge slots picks 24 candidates; those are decoded in full, and the most likely cube wins. | `scanner/maltese/vision.py` (`find_arrangement`) |
-| Decode | The most likely **legal** cube under those probabilities. Pieces go into slots by Hungarian assignment, then the invariants are repaired at the lowest cost. A repair that would overrule a confident reading is flagged instead. | `scanner/maltese/decode.py` |
-| Solve | The state is turned into the solver's frame and mapped to its 144-entry array with a dictionary derived from the move tables. The ladder solver then runs, and each solution is replayed on its simulator. | `scanner/maltese/`, `scanner/ladder.py`, `shared/maltese/` |
+| Find the face | `FaceLocator`: a heatmap network for the four face corners. It looks at the whole photo, then again close up. | `web/src/local/maltese/vision.ts`, `web/src/local/vision.ts` |
+| Flatten and cut | A homography from the corners, then 13 crops per face (4 stars, 4 gears, 4 edge halves, the centre), each turned to one canonical pose. | `web/src/local/<puzzle>/vision.ts` |
+| Read | `SlotReader`: one ResNet trunk with a head per slot type. It outputs probabilities for each cell's colour and for each gear's colour and quarter turn, averaged over 5 slightly shifted crops. | `web/src/local/vision.ts` |
+| Fit the photos together | Each photo could be any face, turned 4 ways (120 × 1024 arrangements). A quick score on corner and edge slots picks 24 candidates; those are decoded in full, and the most likely cube wins. | `web/src/local/maltese/vision.ts` (`findArrangement`) |
+| Decode | The most likely **legal** cube under those probabilities. Pieces go into slots by Hungarian assignment, then the invariants are repaired at the lowest cost. A repair that would overrule a confident reading is flagged instead. | `web/src/local/maltese/decode.ts` |
+| Solve | The state is turned into the solver's frame and mapped to its 144-entry array with a dictionary derived from the move tables. The ladder solver then runs, and each solution is replayed on its simulator. | `web/src/local/solver/`, `shared/maltese/` |
 
 The decoder's invariants are proven from the order of the move group (`tools/derive_invariants.py` in commit `c615d6a`): a visible arrangement can be reached exactly when they hold.
 
@@ -266,7 +225,7 @@ The decoder's invariants are proven from the order of the move group (`tools/der
 
 - **Colours** are indices 0–5: white, yellow, green, blue, red, purple, which are the 3D model's U D F B L R faces (white up, green in front). **The solver numbers them differently:** 0 white, 1 yellow, 2 blue, 3 green, 4 purple, 5 red. `shared/maltese/solver_map.json` translates between the two.
 - **A scan is described as it was photographed:** photo 1 is its F face, with that photo's top edge up. The decoder turns it to the **solver's frame**: the white-green-red corner at home, blue up, yellow in front, purple on the left. The solver's U, L, F are the model's B, R, D.
-- **A face is a 4×4 grid of cells** (rows down, columns right, seen from outside) plus 4 gears. See `scanner/maltese/layout.py`.
+- **A face is a 4×4 grid of cells** (rows down, columns right, seen from outside) plus 4 gears. See `web/src/local/maltese/layout.ts`.
 
 </details>
 
@@ -282,12 +241,12 @@ A 60° corner turn tilts pieces out of the cube's outline, so the puzzle changes
 | Stage | What happens | Where |
 |---|---|---|
 | Positions | Every sticker is always in one of **120 positions** (a centre and a normal): 66 on the cube and 54 tilted out. An observation is one value per position: colour 0–5, or 6 for none. | `shared/tangram/layout.json` |
-| Find the face | `CornerLocator`: heatmaps for the four corners in the face's own order, with the turning corner third, so it also tells which way up the photo is. | `scanner/tangram/vision.py` |
-| Cut | The camera pose comes from the four corners (IPPE). Each of the face's 29 positions is cut out as a square in its own sticker's plane, so a tilted sticker looks like a flat one. | `scanner/<puzzle>/vision.py` |
-| Read | `PositionReader`: a ResNet trunk per crop plus a context network for the lighting. It reads 8 classes per position: six colours, **empty** and **hidden** (a sticker is there but something blocks the view). | `scanner/vision.py` |
-| Fit the photos together | All 720 ways to assign the photos to faces are tried, for the usual colours and then for every other colour layout. Six fit equally well (the puzzle's symmetries), but **only one is reachable** with the core fixed. If no answer is clear, the other colour layouts are checked first (a DaYan cube is not a wrongly turned photo), and only then each photo turned, in case the locator took the wrong corner. | `scanner/tangram/vision.py` |
-| Decode | Each piece fills one of **45 cells**; a linear assignment places them. An exact reachability test on the move group's stabiliser chain (Schreier–Sims: 0.6 s to build once, 0.65 ms per test) follows. If needed, the cheapest single or double change that makes the state reachable is applied. | `scanner/tangram/decode.py`, `shared/tangram/chain.npz` |
-| Solve | The solver's move tables are stored over this repository's 120 positions (`shared/tangram/solver_tables.json`, checked against the solver when they were exported), so a state goes straight in; every solution is replayed on those tables and on the scanner's model. | `scanner/tangram/__init__.py`, `scanner/ladder.py` |
+| Find the face | `CornerLocator`: heatmaps for the four corners in the face's own order, with the turning corner third, so it also tells which way up the photo is. | `web/src/local/tangram/vision.ts` |
+| Cut | The camera pose comes from the four corners (IPPE). Each of the face's 29 positions is cut out as a square in its own sticker's plane, so a tilted sticker looks like a flat one. | `web/src/local/<puzzle>/vision.ts` |
+| Read | `PositionReader`: a ResNet trunk per crop plus a context network for the lighting. It reads 8 classes per position: six colours, **empty** and **hidden** (a sticker is there but something blocks the view). | `web/src/local/vision.ts` |
+| Fit the photos together | All 720 ways to assign the photos to faces are tried, for the usual colours and then for every other colour layout. Six fit equally well (the puzzle's symmetries), but **only one is reachable** with the core fixed. If no answer is clear, the other colour layouts are checked first (a DaYan cube is not a wrongly turned photo), and only then each photo turned, in case the locator took the wrong corner. | `web/src/local/tangram/vision.ts` |
+| Decode | Each piece fills one of **45 cells**; a linear assignment places them. An exact reachability test on the move group's stabiliser chain (Schreier–Sims: 0.6 s to build once, 0.65 ms per test) follows. If needed, the cheapest single or double change that makes the state reachable is applied. | `web/src/local/tangram/decode.ts`, `shared/tangram/chain.json` |
+| Solve | The solver's move tables are stored over this repository's 120 positions (`shared/tangram/solver_tables.json`, checked against the solver when they were exported), so a state goes straight in; every solution is replayed on those tables and on the scanner's model. | `web/src/local/solver/` |
 
 <details>
 <summary><b>Why six face-on photos (and never corner-on)</b></summary>
@@ -309,8 +268,8 @@ Face-on, every sticker on the cube's outline is seen flat in one photo, and ever
 
 Not every cube carries its colours where the model does. A **DaYan Tangram Cube Extreme** has turning corners in **red-yellow-blue** and **orange-white-green**, where the model has orange-yellow-green and red-white-blue. Every sticker is the model's colour with orange↔red and green↔blue swapped. Other cubes may be mirror images, or have different colours opposite each other.
 
-- **One permutation describes it**, the cube's *colour layout*: `paint[c]` is the colour the cube shows where the model shows colour `c` (`scanner/colours.py`). The networks read the colours they see. The decoder and the solver stay in the model's colours, so the solver needs nothing new. The app displays everything in the cube's own colours (`web/src/palette.ts`).
-- **It is worked out on every scan.** Each layout class is tried with every face assignment: 120 classes for the Tangram (720 permutations up to 6 symmetries), and 30 for the Maltese, whose decoder already absorbs whole-cube turns. For the Tangram, all 86,400 combinations take 0.5 s (`scanner/tangram/vision.py`).
+- **One permutation describes it**, the cube's *colour layout*: `paint[c]` is the colour the cube shows where the model shows colour `c` (`web/src/local/colours.ts`). The networks read the colours they see. The decoder and the solver stay in the model's colours, so the solver needs nothing new. The app displays everything in the cube's own colours (`web/src/palette.ts`).
+- **It is worked out on every scan.** Each layout class is tried with every face assignment: 120 classes for the Tangram (720 permutations up to 6 symmetries), and 30 for the Maltese, whose decoder already absorbs whole-cube turns. For the Tangram, all 86,400 combinations take 0.5 s (`web/src/local/tangram/vision.ts`).
 - **A usual cube is never relabelled because of a poor photo.** The usual scheme is decoded first. Another layout is accepted only if its answer is legal, clear-cut (margin ≥ 10 nats), and better than the usual one by a prior plus 10 nats. The prior is 12 for a rearrangement like the DaYan's and 16 for a mirror image or different opposite pairs. A layout that falls short is only offered as a suggestion.
 - **On the Check step**, one line says so ("Your cube is stickered differently from the usual: orange and red swapped; green and blue swapped"), with *Not right? Change the colours* to re-read the photos with another layout.
 
@@ -333,12 +292,12 @@ A Helicopter Cube with curved cuts (cones tilted 32°) whose X-pieces are split 
 |---|---|---|
 | Poses | The solver's state is a **pose per piece**: a kind (edge, corner, petal, triangle) at an exact orientation, 696 in all (rotation matrices in multiples of 1/729). Two placements **conflict** when their pieces would overlap (4,584 pairs). | `shared/curvy/layout.json` |
 | Positions | Every sticker of every pose lies in one of **696 positions**: 96 on the cube, 600 tilted 22–48° out of it by jumbles. An observation is one value per position (colour or none). | `shared/curvy/layout.json` |
-| Find the face | `MidpointLocator`: one heatmap with the face's four **edge midpoints**. An edge piece only spins about its own axis, so those points never move, however jumbled the puzzle is. They make a square, so the photo's way up is left open. | `scanner/curvy/vision.py` |
-| Cut | The camera pose from the four midpoints (IPPE). Each of the face's 160 positions (those within 53° of facing the camera) is cut out in its own sticker's plane. Every cube rotation maps the positions onto themselves, so every face, any way up, shows the same 160. | `scanner/<puzzle>/vision.py` |
-| Read | `PositionReader`: a ResNet trunk per crop plus a context network, 8 classes (six colours, empty, hidden). | `scanner/vision.py` |
-| Fit the photos together | Edge pieces never leave their slots and each has its own two colours, so each photo is scored against every face and quarter turn by its edges. For faces whose edges a jumble has turned away, the ways up are ranked by a fast bound on the whole likelihood. The best few are decoded in full. Colour layouts work as for the other puzzles. | `scanner/curvy/vision.py` |
-| Decode | The most likely state is an **integer program**: every piece in one pose of its kind, no two in one placement or in conflicting ones (HiGHS, about 0.2 s). Cube-shaped states must have their corner twists add up, which is the only condition left: edge flips and any arrangement of the corners, petals and triangles all occur. | `scanner/curvy/decode.py` |
-| Check and solve | The solver from Cube_Solving_Pipeline: a batched legality oracle that decides every move the way the 3D engine does, a learned **shape rung** that walks a jumbled puzzle back to the cube shape (which also proves the shape reachable), and a ladder for the cube shape. Every move is checked on the oracle and again on the browser's 3D engine. | `scanner/curvy/solver.py`, `scanner/ladder.py` |
+| Find the face | `MidpointLocator`: one heatmap with the face's four **edge midpoints**. An edge piece only spins about its own axis, so those points never move, however jumbled the puzzle is. They make a square, so the photo's way up is left open. | `web/src/local/curvy/vision.ts` |
+| Cut | The camera pose from the four midpoints (IPPE). Each of the face's 160 positions (those within 53° of facing the camera) is cut out in its own sticker's plane. Every cube rotation maps the positions onto themselves, so every face, any way up, shows the same 160. | `web/src/local/<puzzle>/vision.ts` |
+| Read | `PositionReader`: a ResNet trunk per crop plus a context network, 8 classes (six colours, empty, hidden). | `web/src/local/vision.ts` |
+| Fit the photos together | Edge pieces never leave their slots and each has its own two colours, so each photo is scored against every face and quarter turn by its edges. For faces whose edges a jumble has turned away, the ways up are ranked by a fast bound on the whole likelihood. The best few are decoded in full. Colour layouts work as for the other puzzles. | `web/src/local/curvy/vision.ts` |
+| Decode | The most likely state is an **integer program**: every piece in one pose of its kind, no two in one placement or in conflicting ones (HiGHS, about 0.2 s). Cube-shaped states must have their corner twists add up, which is the only condition left: edge flips and any arrangement of the corners, petals and triangles all occur. | `web/src/local/curvy/decode.ts` |
+| Check and solve | The solver from Cube_Solving_Pipeline: a legality oracle that decides every move the way the 3D engine does, a learned **shape rung** that walks a jumbled puzzle back to the cube shape (which also proves the shape reachable), and a ladder for the cube shape. Every move is checked on the oracle and again on the browser's 3D engine. | `web/src/local/solver/curvy.ts`, `web/src/local/solver/ladder.ts` |
 
 <details>
 <summary><b>Small triangles twisted in place</b></summary>
@@ -399,37 +358,19 @@ Synthetic data only so far. Locator on 4,000 validation pictures: the midpoints 
 | every sticker seen by some photo / some sticker seen by none | 77.7% / 69.9% |
 | usual colours / stickered another way | 79.7% / 68.4% |
 
-99.7% decode to a legal state. "Exactly right" counts a state as right even when it is read with the whole puzzle turned, because solving that state solves the puzzle held that way. Most wrong scans are wrong throughout (a wrong colour layout or a wrong face order); the rest have 2 to 10 stickers wrong, mostly petals and small triangles, which the Check step shows as unsure. Reports: `data/reports/curvy_scans_v1ft.json`, `curvy_twisted_*.json`.
-
-Evaluation reports are written to `data/reports/`.
+99.7% decode to a legal state. "Exactly right" counts a state as right even when it is read with the whole puzzle turned, because solving that state solves the puzzle held that way. Most wrong scans are wrong throughout (a wrong colour layout or a wrong face order); the rest have 2 to 10 stickers wrong, mostly petals and small triangles, which the Check step shows as unsure. Reports: `data/reports/curvy_scans_v1ft.json`, `curvy_twisted_*.json` (on the machine that ran them, with branch `slim-app`).
 
 ---
 
-## Command line and HTTP API
+## The local version
 
-```bash
-python -m scanner serve [--host 127.0.0.1] [--port 8000] [--warm] [--open]
-```
-
-The app does not use this server: it does everything in the browser (`web/src/local/services.ts` answers the same requests in its worker). The server is kept for scripts and the Python tests. It mounts each puzzle's endpoints under `/api/<puzzle-id>/`, where the puzzle id is `maltese-gear-cube`, `tangram-cube-extreme` or `curvy-copter-plus`. Interactive docs are at `/docs` while the server is running.
-
-| Endpoint | Purpose |
-|---|---|
-| `GET /api/health` | Every puzzle's networks and solver: found, loaded, ready |
-| `POST …/vision/scan` | Six photos in, a decoded state out (with per-sticker confidence) |
-| `POST …/vision/check` | Live webcam check of one frame (nothing is stored) |
-| `POST …/vision/locate` | Find the face in one photo |
-| `POST …/decode` | Decode or validate an edited state |
-| `POST …/from-array` (Maltese), `POST …/from-moves` (Tangram), `POST …/from-poses` (Curvy) | Build a state from an array, a move sequence or a pose list |
-| `POST …/check` (Curvy) | Can moves reach this state? (the solver's shape walk, and the corners' twists) |
-| `POST …/solve` | Solve a state; the solution is verified before it is returned |
-| `POST …/solver/load`, `POST …/vision/load` | Warm up the solver or the networks |
+Branch [`slim-app`](../../tree/slim-app) is the same app with a Python server (FastAPI): it scans with PyTorch and solves with the ladders' original value networks, on a GPU when there is one, which gives somewhat shorter solutions. It also holds the tools that make this site's files (see [Quick start](#quick-start)) and the fixtures the web tests compare against (`tools/make_fixtures.py`, `tools/make_scan_fixtures.py`). The `scanner/…` files named in this code's comments are there.
 
 ---
 
 ## Training
 
-This version is the app only: scanning, checking and solving. The pipeline that made the networks and the data behind it (the synthetic photo studio, dataset rendering with Playwright, the training and evaluation scripts, the ladder import tools and the solvers' full sources) is in commit [`c615d6a`](../../tree/c615d6a), with its own README section *Training your own models*. Check that commit out to retrain, then copy the new checkpoints into `data/checkpoints/`.
+This version is the app only: scanning, checking and solving. The pipeline that made the networks and the data behind it (the synthetic photo studio, dataset rendering with Playwright, the training and evaluation scripts, the ladder import tools and the solvers' full sources) is in commit [`c615d6a`](../../tree/c615d6a), with its own README section *Training your own models*. Check that commit out to retrain, then copy the new checkpoints into `data/checkpoints/` on branch `slim-app` and export them for this site.
 
 The 3D meshes in `shared/meshes/` were baked from that commit's engines (manifold-3d CSG); re-bake them the same way if an engine's geometry changes.
 
@@ -437,56 +378,45 @@ The 3D meshes in `shared/meshes/` were baked from that commit's engines (manifol
 
 ## Development
 
-```bash
-python -m scanner serve            # API on :8000
-cd web && npm run dev              # app on http://localhost:5173 with hot reload; /api is proxied to :8000
-```
+All from `web/`:
 
 | Command | What it checks |
 |---|---|
-| `pytest -m "not solver"` | Decoders, face searches, the API (fast, no ladders needed) |
-| `pytest` | All of the above, plus a solve and verification round trip for each puzzle (needs the ladders) |
-| `cd web && npm run build` | TypeScript, then the app (web/dist) |
-| `cd web && npm test` | The browser decoders and image maths against the Python ones (fixtures from `tools/make_fixtures.py`), and the browser solvers on random scrambles with onnxruntime-node (needs `web/public/solver`; `SOLVER_N=10` for more) |
-| `SCAN_FIXTURES=dir npm test` | Also real scans, photo by photo, against the Python vision (`python tools/make_scan_fixtures.py dir` first; needs `data/real` and the exported networks) |
+| `npm run dev` | The app on http://localhost:5173 with hot reload |
+| `npm run build` | TypeScript, then the site (`web/dist`) |
+| `npm test` | The decoders and image maths against the Python ones (fixtures in `web/tests/fixtures`), and the solvers on random scrambles with onnxruntime-node (needs `web/public/solver`; `SOLVER_N=10` for more) |
+| `SCAN_FIXTURES=dir npm test` | Also real scans, photo by photo, against the Python vision (fixtures from `tools/make_scan_fixtures.py dir` on branch `slim-app`; needs the networks in `web/public/models`) |
 | `EVAL=1 SCAN_FIXTURES=dir npx vitest run tests/fast_eval.test.ts` | Every real scan through the app's scan: its time, whether one look was enough, and whether the answer is the Python one's (`READER=.../{puzzle}/reader.int8.onnx` for the 8-bit readers) |
 | `PROFILE=1 SCAN_FIXTURES=dir npx vitest run tests/profile.test.ts` | Where a scan's time goes: network runs by input shape, and the slowest functions |
 
-Set `CUBE_SCANNER_DATA` to keep checkpoints and ladders outside the repository (default: `data/`).
+Options in the address: `?puzzle=<id>` opens a puzzle, `?ep=wasm` keeps the vision networks off the GPU, `?int8=0` uses the float readers there, `?threads=N` sets the WebAssembly threads, `?qnet=fp32` uses the solvers' float Q-networks.
 
 ---
 
 ## Repository layout
 
 ```
-scanner/                  Python package: one FastAPI server for all three puzzles
-  server.py               the shared routes (health, locate, live check, scan, decode, solve) and each puzzle's extras
-  common.py, colours.py   paths, lazy loading, request checks; colour layouts
-  vision.py               the networks' building blocks, the camera pose, crops, the shared scan steps
-  ladder.py               the subgroup-ladder solver (exact tables and learned value networks, beam search)
-  maltese/, tangram/, curvy/
-    layout.py             what the puzzle shows: positions, pieces, moves
-    decode.py             the most likely legal state
-    vision.py             the puzzle's networks and how its photos are read
-    __init__.py           the puzzle's endpoints and solver (curvy/solver.py: the legality oracle and shape walk)
-web/                      Vite + TypeScript + three.js: one app
+web/                      Vite + TypeScript + three.js: the site
   src/app.ts              the shell: the puzzle drop-down, the steps, the Driver interface
   src/photos.ts, check.ts, solve.ts, view3d.ts    the three steps and the 3D model, shared by every puzzle
   src/puzzles/            one driver per puzzle: photo guidance, reading a scan, decoding, solving, moves in words
   src/vendor/             the 3D simulator's puzzle engines (state and moves)
-  src/local/              everything the app computes, in a Web Worker: the networks, decoders and scans, and
+  src/local/              everything the app computes, in a Web Worker (worker.ts, services.ts):
+    vision.ts, cv.ts        the networks' input and output, the camera pose, crops, resampling
+    maltese/, tangram/, curvy/   each puzzle's layout, decoder and scan
     solver/               the solvers: the ladder (exact tables, Q* search), the Curvy legality oracle and shape walk
-tools/                    export_onnx.py, quantize_onnx.py, export_solver.py (the browser's networks and solvers)
-shared/                   sticker layouts, solver tables and baked 3D meshes, read by both sides
-tests/                    pytest
-data/                     not in git: checkpoints and ladders
+  public/models/, public/solver/   not in git: the networks and solvers (made on branch slim-app)
+  tests/                  vitest, with the Python answers as fixtures
+shared/                   sticker layouts, solver tables and baked 3D meshes
+docs/images/              the README's pictures
 ```
 
 ## Adding a puzzle
 
-1. **Server** (`scanner/<key>/`): `layout.py`, `decode.py`, `vision.py`, and a `Puzzle` subclass in `__init__.py` (its `scan`, `decode`, `solve` and any extra endpoints). Add it to `create_app` in `scanner/server.py`.
-2. **Engine** (`web/src/vendor/<key>/`): the puzzle's state and moves from the 3D simulator, and its meshes baked into `shared/meshes/<puzzle-id>.bin`.
-3. **App** (`web/src/puzzles/<key>.ts`): a `Driver` (see `web/src/app.ts`), listed in `web/src/main.ts`.
+1. **Python side** (branch `slim-app`): the puzzle's scanner and solver in `scanner/<key>/`, and its networks and solver exported for the browser.
+2. **Scanner** (`web/src/local/<key>/`): `layout.ts`, `decode.ts`, `vision.ts`, a service in `web/src/local/services.ts`, and its solver in `web/src/local/solver/index.ts`.
+3. **Engine** (`web/src/vendor/<key>/`): the puzzle's state and moves from the 3D simulator, and its meshes baked into `shared/meshes/<puzzle-id>.bin`.
+4. **App** (`web/src/puzzles/<key>.ts`): a `Driver` (see `web/src/app.ts`), listed in `web/src/main.ts`.
 
 **Decide the camera angles first.** Before you render a dataset, measure on the 3D model which views tell apart every state the reader has to read, as was done for the Tangram's look-alike stickers.
 
@@ -501,9 +431,9 @@ data/                     not in git: checkpoints and ladders
 ## Acknowledgements
 
 - **3D engines** come from [combinatorics-puzzle-simulator](https://github.com/TirthPatel3223/combinatorics-puzzle-simulator) ([try it live](https://tirthpatel3223.github.io/combinatorics-puzzle-simulator/)): the puzzles' state and move code is vendored into `web/src/vendor/`, and the meshes in `shared/meshes/` were baked from its renderers. Local additions are `MalteseState.fromPoses` and `rotated`, and the whole-cube rotation table in `moves.ts`.
-- **Solvers** come from Cube_Solving_Pipeline ([deeprubik-ladder](https://github.com/TirthPatel3223/deeprubik-ladder), commits `d3e5c1b` and, for the Curvy Copter Plus, `71ad76b`). The parts the app uses are merged into `scanner/ladder.py` and `scanner/curvy/solver.py`; the full sources are in commit `c615d6a` under `third_party/`.
+- **Solvers** come from Cube_Solving_Pipeline ([deeprubik-ladder](https://github.com/TirthPatel3223/deeprubik-ladder), commits `d3e5c1b` and, for the Curvy Copter Plus, `71ad76b`). The browser solvers (`web/src/local/solver/`) are ports of its `tools/browser_solver` (Q* search, the Curvy legality oracle and masked shape search), and its Q-and-V networks are the learned rungs; the full sources of the earlier solvers are in commit `c615d6a` under `third_party/`.
 - The learned rungs follow the approach of [DeepCubeA](https://www.nature.com/articles/s42256-019-0070-z) (Agostinelli et al., *Solving the Rubik's cube with deep reinforcement learning and search*, 2019).
-- Built with [PyTorch](https://pytorch.org/), [FastAPI](https://fastapi.tiangolo.com/), [OpenCV](https://opencv.org/), [SciPy](https://scipy.org/), [three.js](https://threejs.org/) and [Vite](https://vite.dev/); the training data was rendered with [Playwright](https://playwright.dev/) and the meshes built with [Manifold](https://github.com/elalish/manifold).
+- Built with [ONNX Runtime Web](https://onnxruntime.ai/), [three.js](https://threejs.org/), [HiGHS](https://highs.dev/) and [Vite](https://vite.dev/); the networks were trained with [PyTorch](https://pytorch.org/), and the training data was rendered with [Playwright](https://playwright.dev/) and the meshes built with [Manifold](https://github.com/elalish/manifold).
 
 The Maltese Gear Cube, the Tangram Cube Extreme and the Curvy Copter Plus (designed by Tom van der Zanden) are products of their respective makers; this project is not affiliated with them.
 

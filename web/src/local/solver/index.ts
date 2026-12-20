@@ -1,6 +1,6 @@
 /**
  * Every puzzle's solver, in the browser: the answers the Python server's ``solve`` (and the Curvy Copter Plus's
- * ``check``) gave, from the files tools/export_solver.py writes to web/public/solver/<puzzle id>/. Each solution is
+ * ``check``) gave, from the files in web/public/solver/<puzzle id>/ (made by tools/export_solver.py on branch slim-app). Each solution is
  * replayed on the solver's own tables and on the scanner's model of the puzzle (the Curvy Copter Plus: move by move
  * on its legality oracle) before it is returned; one that fails is never shown.
  */
@@ -61,7 +61,7 @@ async function ladderOf(env: SolverEnv, puzzle: string) {
   try {
     head = await env.json(puzzle, 'solver.json');
   } catch {
-    throw new MissingFiles(`This puzzle's solver is not in solver/${puzzle}/: export it with  python tools/export_solver.py  (see the README).`);
+    throw new MissingFiles(`This puzzle's solver is not in solver/${puzzle}/: make it with tools/export_solver.py on branch slim-app (see the README).`);
   }
   const { blobs } = readSolver(head, await env.bin(puzzle, head.bin));
   return { head, blobs, ladder: new Ladder(head.ladder, blobs) };

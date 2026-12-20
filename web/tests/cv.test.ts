@@ -1,4 +1,4 @@
-/** The TypeScript image maths against OpenCV (fixtures from tools/make_fixtures.py). */
+/** The TypeScript image maths against OpenCV (fixtures from tools/make_fixtures.py on branch slim-app). */
 import { describe, expect, it } from 'vitest';
 import fx from './fixtures/opencv.json';
 import { type P2, type P3, facePose, perspectiveTransform, resizeArea, resizeLinear, warp } from '../src/local/cv';

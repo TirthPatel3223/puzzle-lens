@@ -1,5 +1,6 @@
 # The site, built as Vercel builds it (npm ci, npm run build in web/) and served by nginx like a static host.
-# The networks and solvers (web/public/models, web/public/solver: not in git) come from the working tree.
+# The networks and solvers (web/public/models, web/public/solver: not in git) come from the working tree, and any
+# missing or different from web/assets.json are downloaded from its GitHub release, as on Vercel.
 #
 #   docker compose up --build site        then open http://localhost:8080
 
@@ -9,8 +10,7 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY shared /app/shared
 COPY web /app/web
-RUN test -f public/solver/maltese-gear-cube/solver.json && test -f public/models/maltese/locator.onnx \
-    || (echo "web/public/models and web/public/solver are missing: make them on branch slim-app (see the README)" && exit 1)
+RUN node scripts/fetch-assets.mjs
 RUN npm run build
 
 FROM nginx:1.29-alpine

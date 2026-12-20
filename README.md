@@ -80,7 +80,16 @@ cd puzzle-lens/web
 npm install
 ```
 
-**Add the networks and solvers.** They are about 260 MB, so they are not in git: the vision networks go in `web/public/models/<puzzle>/` (`locator.onnx`, `reader.onnx`, `reader.int8.onnx`) and the solvers in `web/public/solver/<puzzle id>/`. They are made from the trained checkpoints and ladders on branch [`slim-app`](../../tree/slim-app), with its tools writing straight into this checkout:
+**Get the networks and solvers.** They are about 300 MB, so they are not in git: the vision networks go in `web/public/models/<puzzle>/` (`locator.onnx`, `reader.onnx`, `reader.int8.onnx`) and the solvers in `web/public/solver/<puzzle id>/`. They are published as a GitHub release, and `web/assets.json` names it (its tag, and every file's size and SHA-256):
+
+```bash
+npm run assets               # download what is missing or different, and check every file
+npm run assets -- --check    # only check
+```
+
+Vercel runs `npm run assets` before every build (`web/vercel.json`), and so does the Docker `site` image.
+
+**Make new ones** (after retraining): they are made from the trained checkpoints and ladders on branch [`slim-app`](../../tree/slim-app), with its tools writing straight into this checkout, and then published as a new release:
 
 ```bash
 # in a checkout of branch slim-app, with its data/ (see its README)
@@ -88,7 +97,10 @@ pip install -e ".[export]"
 python tools/export_onnx.py --out <this checkout>/web/public/models
 python tools/quantize_onnx.py --out <this checkout>/web/public/models     # 8-bit readers for computers without WebGPU
 python tools/export_solver.py --pipeline ../Cube_Solving_Pipeline --out <this checkout>/web/public/solver
+python tools/release_assets.py --web <this checkout>/web --upload          # a new release (tag assets-<date>), and web/assets.json
 ```
+
+Then commit the new `web/assets.json` here. A release's files never change, so going back is checking out an older `web/assets.json`.
 
 `export_solver.py` packs each ladder (each rung's moves and exact tables) with Cube_Solving_Pipeline's browser networks (`data/qrung/.../onnx`: one Q-and-V network per learned rung; the Curvy Copter Plus's shape network and legality oracle). It checks every rung against the pipeline's own (the networks were trained on them), walks every exact table from sample states, and checks the Curvy oracle against the solver's facts.
 
@@ -108,7 +120,7 @@ SCANS_DIR=../data/real docker compose run --rm browser             # also reads 
 BROWSER_CPUS=2 BROWSER_MEMORY=3g docker compose run --rm browser   # as a slower computer (it reports 2 cores too)
 ```
 
-The `site` container runs `npm ci && npm run build` on this working tree (with your `web/public/models` and `web/public/solver`) and serves `web/dist` with nginx, set up like `web/vercel.json`: the isolation headers on every file, hashed assets cached for good, text compressed, and a missing file a plain 404. The `browser` container is Playwright's Chromium: for each puzzle it types a scrambled state, checks and solves it, first with an empty cache and then again (`REPEAT`), and reports the load, check and solve times, the megabytes downloaded and any console errors. It has no GPU, so it runs as a computer without WebGPU does (WebAssembly only). Without Docker, the same visitor runs in your own Chrome: `cd web/e2e && npm install && SITE_URL=http://localhost:4173 BROWSER_CHANNEL=chrome node smoke.mjs` against `npm run preview`. Measured times, with and without the isolation headers, are in [docs/performance.md](docs/performance.md).
+The `site` container runs `npm ci`, `npm run assets` and `npm run build` on this working tree (your `web/public/models` and `web/public/solver` are used when they match `web/assets.json`) and serves `web/dist` with nginx, set up like `web/vercel.json`: the isolation headers on every file, hashed assets cached for good, text compressed, and a missing file a plain 404. The `browser` container is Playwright's Chromium: for each puzzle it types a scrambled state, checks and solves it, first with an empty cache and then again (`REPEAT`), and reports the load, check and solve times, the megabytes downloaded and any console errors. It has no GPU, so it runs as a computer without WebGPU does (WebAssembly only). Without Docker, the same visitor runs in your own Chrome: `cd web/e2e && npm install && SITE_URL=http://localhost:4173 BROWSER_CHANNEL=chrome node smoke.mjs` against `npm run preview`. Measured times, with and without the isolation headers, are in [docs/performance.md](docs/performance.md).
 
 **Deploy:** `web/dist` (with `models/` and `solver/` copied in by the build) is static files: put it on any static host. Serve it with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, or WebAssembly runs on one thread (several times slower). On Vercel, `web/vercel.json` sets them (make `web` the project's root directory). GitHub Pages cannot send headers, so there the solvers and the networks on WebAssembly run on one thread.
 
@@ -416,7 +428,9 @@ web/                      Vite + TypeScript + three.js: the site
     vision.ts, cv.ts        the networks' input and output, the camera pose, crops, resampling
     maltese/, tangram/, curvy/   each puzzle's layout, decoder and scan
     solver/               the solvers: the ladder (exact tables, Q* search), the Curvy legality oracle and shape walk
-  public/models/, public/solver/   not in git: the networks and solvers (made on branch slim-app)
+  assets.json             the GitHub release with the networks and solvers, and each file's checksum
+  scripts/fetch-assets.mjs   npm run assets: downloads and checks them
+  public/models/, public/solver/   not in git: the networks and solvers (made on branch slim-app, from its release)
   tests/                  vitest, with the Python answers as fixtures
 shared/                   sticker layouts, solver tables and baked 3D meshes
 docs/images/              the README's pictures

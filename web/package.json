@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "assets": "node scripts/fetch-assets.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run"

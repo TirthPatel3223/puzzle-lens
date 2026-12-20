@@ -1,0 +1,192 @@
+{
+ "repo": "TirthPatel3223/puzzle-lens",
+ "tag": "assets-2026-12-19",
+ "files": [
+  {
+   "path": "models/curvy/locator.onnx",
+   "asset": "models__curvy__locator.onnx",
+   "size": 23225351,
+   "sha256": "b9bca4bb78874cb1f9a47bd40a13142f083cffaf8785255456d9e4ceeb2144a8"
+  },
+  {
+   "path": "models/curvy/reader.int8.onnx",
+   "asset": "models__curvy__reader.int8.onnx",
+   "size": 12037798,
+   "sha256": "0b9866bfcf3137fc872c910f02482230e6a780b7dd2ebcf78a54367b96cd1596"
+  },
+  {
+   "path": "models/curvy/reader.onnx",
+   "asset": "models__curvy__reader.onnx",
+   "size": 23692080,
+   "sha256": "71f229ac5f650abb0f10843b4d1d5025978cf7774aee51471af976f75b6ec180"
+  },
+  {
+   "path": "models/maltese/locator.onnx",
+   "asset": "models__maltese__locator.onnx",
+   "size": 23226515,
+   "sha256": "978ebb91eb0d049f93bc569fa4ee4330cab977629a25e9ab640fbc3119c0b2fa"
+  },
+  {
+   "path": "models/maltese/reader.int8.onnx",
+   "asset": "models__maltese__reader.int8.onnx",
+   "size": 17016816,
+   "sha256": "fe030d03decb50421a1f64ed3730e523d3b05dd1dcfc561b42f8cc7ff42d3b4c"
+  },
+  {
+   "path": "models/maltese/reader.onnx",
+   "asset": "models__maltese__reader.onnx",
+   "size": 33688661,
+   "sha256": "248af551d7efafcbb118601b33a2e380b7de9bb40b5e3f53ef85d95aa605a099"
+  },
+  {
+   "path": "models/tangram/locator.onnx",
+   "asset": "models__tangram__locator.onnx",
+   "size": 23226515,
+   "sha256": "c5c9356a3027abb1eec77bc6ddeb58df2919d61f7b8e5e1e8b729af7307b3601"
+  },
+  {
+   "path": "models/tangram/reader.int8.onnx",
+   "asset": "models__tangram__reader.int8.onnx",
+   "size": 12020870,
+   "sha256": "5ac1ef4588dc8e13181e1885225e1a25d75bb20266984ead4586b255ef59bacd"
+  },
+  {
+   "path": "models/tangram/reader.onnx",
+   "asset": "models__tangram__reader.onnx",
+   "size": 23685443,
+   "sha256": "1f15831d52619e8f8a925ddc62c82498ca80ab3e52656a69b736722f24487680"
+  },
+  {
+   "path": "solver/curvy-copter-plus/curvy_oracle.bin",
+   "asset": "solver__curvy-copter-plus__curvy_oracle.bin",
+   "size": 3653480,
+   "sha256": "19f862258633af022f6fb0aede3a7978177d57a21889fe84b6897e1f8e9ffc6b"
+  },
+  {
+   "path": "solver/curvy-copter-plus/curvy_oracle.json",
+   "asset": "solver__curvy-copter-plus__curvy_oracle.json",
+   "size": 14050,
+   "sha256": "f58e83928bc82c5834a3fcf0c7ad7faac1ddb1d155b675bcb08c6ebf3c5ddd74"
+  },
+  {
+   "path": "solver/curvy-copter-plus/orbit13_full.int8.onnx",
+   "asset": "solver__curvy-copter-plus__orbit13_full.int8.onnx",
+   "size": 2489112,
+   "sha256": "ca9ac8f6b4c2d9b49475946ec54b232c249d2de0606eb60990bea8745e48cc57"
+  },
+  {
+   "path": "solver/curvy-copter-plus/orbit13_full.onnx",
+   "asset": "solver__curvy-copter-plus__orbit13_full.onnx",
+   "size": 8969781,
+   "sha256": "db0ef9dadf1c0f5960d02a460bee48e25ac26743f3cb23513fb8d000c4e195cb"
+  },
+  {
+   "path": "solver/curvy-copter-plus/orbit14_full.int8.onnx",
+   "asset": "solver__curvy-copter-plus__orbit14_full.int8.onnx",
+   "size": 2667134,
+   "sha256": "cb5459bc3eb8961d008db9dfcfb5b6c0ce2298d468df409fe8d0c36a1402eac0"
+  },
+  {
+   "path": "solver/curvy-copter-plus/orbit14_full.onnx",
+   "asset": "solver__curvy-copter-plus__orbit14_full.onnx",
+   "size": 9677721,
+   "sha256": "ae8a7d2defbe5398da8e25c6d78e07d2419c6b7f4f698cb5315017005edeaf29"
+  },
+  {
+   "path": "solver/curvy-copter-plus/shape.int8.onnx",
+   "asset": "solver__curvy-copter-plus__shape.int8.onnx",
+   "size": 3572484,
+   "sha256": "1a6e6f15113663acfed0fe2dee0e86043e9c1bed8612d75752bfcecb51c497a6"
+  },
+  {
+   "path": "solver/curvy-copter-plus/shape.onnx",
+   "asset": "solver__curvy-copter-plus__shape.onnx",
+   "size": 9911842,
+   "sha256": "976d782179c4e4d12753f7288c9413126f7c8d94963b2e223b5c8fff995cc41d"
+  },
+  {
+   "path": "solver/curvy-copter-plus/solver.bin",
+   "asset": "solver__curvy-copter-plus__solver.bin",
+   "size": 769392,
+   "sha256": "c21da1b9c268f3347432c11882958efe4a89f6884961e7c09fdfdb8aa7a7a7da"
+  },
+  {
+   "path": "solver/curvy-copter-plus/solver.json",
+   "asset": "solver__curvy-copter-plus__solver.json",
+   "size": 115600,
+   "sha256": "c3c991157da79c51303e8c516c4b890bacb9f57aad2b07b00729baeebf8d5da1"
+  },
+  {
+   "path": "solver/maltese-gear-cube/gear_col.int8.onnx",
+   "asset": "solver__maltese-gear-cube__gear_col.int8.onnx",
+   "size": 2617082,
+   "sha256": "272c0d2a06f17cc1eda2ef868797db1bf2e0bd69827eb4c9978c821f475f1fc0"
+  },
+  {
+   "path": "solver/maltese-gear-cube/gear_col.onnx",
+   "asset": "solver__maltese-gear-cube__gear_col.onnx",
+   "size": 9478677,
+   "sha256": "7ff9507ab4cfb6b9b9a78127d79e9a0e0939a7fcd01326ea63464716c27e7a40"
+  },
+  {
+   "path": "solver/maltese-gear-cube/ring.int8.onnx",
+   "asset": "solver__maltese-gear-cube__ring.int8.onnx",
+   "size": 4155908,
+   "sha256": "fea6e84ee5be744bfde3d0de00c6eb8ce5c2651c7bb8872949874a0128d81be1"
+  },
+  {
+   "path": "solver/maltese-gear-cube/ring.onnx",
+   "asset": "solver__maltese-gear-cube__ring.onnx",
+   "size": 10550562,
+   "sha256": "83a14138f11ca6df0b205b168534d3bc3c69dfddd44730a7398c3e9c000ba82c"
+  },
+  {
+   "path": "solver/maltese-gear-cube/solver.bin",
+   "asset": "solver__maltese-gear-cube__solver.bin",
+   "size": 20808672,
+   "sha256": "c169f9bc622d2251da677e5f55f941bbd7cb0b8a4237594fa72131f615a0ca0d"
+  },
+  {
+   "path": "solver/maltese-gear-cube/solver.json",
+   "asset": "solver__maltese-gear-cube__solver.json",
+   "size": 88750,
+   "sha256": "3fe6f023149c8b93758cbcd606af0a50c6354165eec9a4bd759ff78e47c0f195"
+  },
+  {
+   "path": "solver/tangram-cube-extreme/large.int8.onnx",
+   "asset": "solver__tangram-cube-extreme__large.int8.onnx",
+   "size": 2900580,
+   "sha256": "822319cfc36761c38fbe3dfd8a0005cdae90eb81588d493f12f5fd42eda66885"
+  },
+  {
+   "path": "solver/tangram-cube-extreme/large.onnx",
+   "asset": "solver__tangram-cube-extreme__large.onnx",
+   "size": 9435009,
+   "sha256": "f65d49d167c7b426ab101f599bd7d9025f632a8e0056d2c9667d88ca0753b10e"
+  },
+  {
+   "path": "solver/tangram-cube-extreme/small.int8.onnx",
+   "asset": "solver__tangram-cube-extreme__small.int8.onnx",
+   "size": 2571288,
+   "sha256": "06d0e152805656ca8eb1599b7c9e70198bb92f1c75fb4349104464b2cb4530f7"
+  },
+  {
+   "path": "solver/tangram-cube-extreme/small.onnx",
+   "asset": "solver__tangram-cube-extreme__small.onnx",
+   "size": 9150261,
+   "sha256": "b722c836f32306a2fc394fbf59f990e33a96f824d1db2ade210d74df4c2b6ba5"
+  },
+  {
+   "path": "solver/tangram-cube-extreme/solver.bin",
+   "asset": "solver__tangram-cube-extreme__solver.bin",
+   "size": 167680,
+   "sha256": "f500c6a68b1c53ecb52c62f0e866a9e02ef76c2f2274aa0f3117f82f3aa999f3"
+  },
+  {
+   "path": "solver/tangram-cube-extreme/solver.json",
+   "asset": "solver__tangram-cube-extreme__solver.json",
+   "size": 21413,
+   "sha256": "ee69f9e8bd684c97fe4d8a349a3fd5e6ecf89279389cd55216958d93ef5d1ba2"
+  }
+ ]
+}

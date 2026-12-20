@@ -22,6 +22,36 @@ Take six photos of a scrambled puzzle, one per face, in any order and any way up
 
 Everything runs on your own machine: a small Python server (vision, decoders, solvers) and a browser app (TypeScript + three.js).
 
+This branch, `slim-app`, is the local version. It also makes and publishes the networks and solver files of the website, which is branch [`production`](../../tree/production). See [Branches](#branches-keep-all-four) for what every branch is for.
+
+## Branches: keep all four
+
+This repository has four branches. Each holds something the others do not, so **do not delete any of them**.
+
+| Branch | What it holds | Used for | If it were deleted |
+|---|---|---|---|
+| [`production`](../../tree/production) | The website: the browser app only (`web/`), no Python. Vercel deploys it to [puzzle-lens.vercel.app](https://puzzle-lens.vercel.app). | The live site | Vercel would have nothing to build, and the site could not be updated. |
+| [`slim-app`](../../tree/slim-app) | The same app with a local Python server (FastAPI, PyTorch). It also holds the tools that make and publish the website's networks and solver files (`tools/export_onnx.py`, `quantize_onnx.py`, `export_solver.py`, `release_assets.py`) and the web tests' fixtures. | Running the app locally; new networks for the site after retraining | New networks could no longer be made or published for the site. |
+| [`full-version`](../../tree/full-version) | The research pipeline: the synthetic photo studio, dataset rendering, and the training, evaluation and ladder import scripts. | Retraining | Its commits would survive in the other branches' history, but nothing would point to the training code any more. |
+| [`main`](../../tree/main) | The unified app that `slim-app` and `production` both grew from. It is GitHub's default branch. | The repository's front page | GitHub would need a different default branch. |
+
+The history runs `full-version` → `main` → `slim-app` and `production`.
+
+### How the networks and solver files reach the website
+
+They are about 300 MB, so no branch keeps them in git. They are made and published from `slim-app`:
+
+1. **Train.** Train the scanner networks with `full-version`, then copy the checkpoints into `data/checkpoints/` on `slim-app`. The solvers' Q-networks come from the separate Cube_Solving_Pipeline project (its `data/qrung/`).
+2. **Export** (on `slim-app`). `export_onnx.py`, `quantize_onnx.py` and `export_solver.py` write the files straight into a `production` checkout's `web/public/models/` and `web/public/solver/`.
+3. **Publish** (on `slim-app`). Run `python tools/release_assets.py --web <production checkout>/web --upload`. It uploads the files to two places:
+   - the Hugging Face repository [`TirthPatel3223/puzzle-lens-assets`](https://huggingface.co/TirthPatel3223/puzzle-lens-assets), which visitors' browsers download from;
+   - a GitHub release `assets-<date>` of this repository, the backup that `npm run assets` on `production` downloads for local builds and the Docker test.
+
+   Then it downloads every file back from Hugging Face and checks it. Last, it writes `web/assets.json`, with every file's size and SHA-256 and `"cdn"`, the Hugging Face commit it made.
+4. **Deploy** (on `production`). Commit `web/assets.json` and push. Vercel builds the site. A visitor's browser downloads a puzzle's files from that Hugging Face commit when they press *Download the networks*.
+
+Keep the Hugging Face repository and the GitHub releases too. The deployed site reads its files from the Hugging Face commit named in `web/assets.json`, and older `assets.json` files name older releases.
+
 ## Supported puzzles
 
 | Puzzle | States | Vision | Solver |
@@ -34,6 +64,7 @@ The Tangram Cube Extreme changes shape as you turn it, and the Curvy Copter Plus
 
 ## Contents
 
+- [Branches: keep all four](#branches-keep-all-four)
 - [How it works](#how-it-works)
 - [Highlights](#highlights)
 - [Quick start](#quick-start)
@@ -434,7 +465,7 @@ The website is a separate, web-only branch: it reads photos and solves in the br
 | `python tools/export_onnx.py --out <web>/public/models` | the vision networks as ONNX (float16 weights) |
 | `python tools/quantize_onnx.py --out <web>/public/models` | 8-bit readers for computers without WebGPU (calibrated on `data/real` scans) |
 | `python tools/export_solver.py --pipeline ../Cube_Solving_Pipeline --out <web>/public/solver` | each ladder (moves, exact tables), the pipeline's Q-networks, the Curvy shape network and legality oracle |
-| `python tools/release_assets.py --web <web> --upload` | publishes `models/` and `solver/` as a GitHub release (tag `assets-<date>`) and writes `<web>/assets.json`, which the site's build downloads them by: commit it on branch `production` |
+| `python tools/release_assets.py --web <web> --upload` | publishes `models/` and `solver/` to Hugging Face (`TirthPatel3223/puzzle-lens-assets`, where visitors download them from) and as a GitHub release (tag `assets-<date>`, the backup), checks every file on Hugging Face, and writes `<web>/assets.json` with the Hugging Face commit as `"cdn"`. Commit that file on branch `production` and push. Needs `gh auth login` and `hf auth login`. Without `--upload` it only writes the manifest |
 | `python tools/make_fixtures.py`, `python tools/make_scan_fixtures.py <dir>` | the web tests' fixtures: Python answers the TypeScript ports are checked against |
 
 `<web>` is the website checkout's `web/` folder.

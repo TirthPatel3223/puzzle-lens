@@ -425,6 +425,19 @@ cd web && npm run dev              # app on http://localhost:5173 with hot reloa
 
 Set `CUBE_SCANNER_DATA` to keep checkpoints and ladders outside the repository (default: `data/`).
 
+### Files for the website (branch `worktree-browser-vision-decode`)
+
+The website is a separate, web-only branch: it reads photos and solves in the browser, with no server. Its networks and solvers are made here, from the checkpoints and ladders in `data/` (`pip install -e ".[export]"` first):
+
+| Command | Writes |
+|---|---|
+| `python tools/export_onnx.py --out <web>/public/models` | the vision networks as ONNX (float16 weights) |
+| `python tools/quantize_onnx.py --out <web>/public/models` | 8-bit readers for computers without WebGPU (calibrated on `data/real` scans) |
+| `python tools/export_solver.py --pipeline ../Cube_Solving_Pipeline --out <web>/public/solver` | each ladder (moves, exact tables), the pipeline's Q-networks, the Curvy shape network and legality oracle |
+| `python tools/make_fixtures.py`, `python tools/make_scan_fixtures.py <dir>` | the web tests' fixtures: Python answers the TypeScript ports are checked against |
+
+`<web>` is the website checkout's `web/` folder.
+
 ---
 
 ## Repository layout
@@ -440,6 +453,7 @@ scanner/                  Python package: one FastAPI server for all three puzzl
     decode.py             the most likely legal state
     vision.py             the puzzle's networks and how its photos are read
     __init__.py           the puzzle's endpoints and solver (curvy/solver.py: the legality oracle and shape walk)
+tools/                    exports for the website: networks (ONNX), solvers, test fixtures
 web/                      Vite + TypeScript + three.js: one app
   src/app.ts              the shell: the puzzle drop-down, the steps, the Driver interface
   src/photos.ts, check.ts, solve.ts, view3d.ts    the three steps and the 3D model, shared by every puzzle

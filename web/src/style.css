@@ -109,6 +109,14 @@ button:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 
 
 /* ---------- photos ---------- */
 .photos { display: flex; flex-direction: column; gap: 14px; }
+.photos.is-locked .photos__top, .photos.is-locked .slots { opacity: 0.45; pointer-events: none; }
+.download[hidden] { display: none; }
+.download__text { margin: 0; font-size: 14px; line-height: 1.5; }
+.download .actions { margin-top: 12px; }
+.download__bar { height: 10px; margin: 4px 0 10px; border-radius: 999px; background: var(--fill); overflow: hidden; }
+.download__fill { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width 0.2s linear; }
+.download__fill--busy { width: 100%; animation: pulse 1.2s ease-in-out infinite alternate; }
+@keyframes pulse { from { opacity: 0.45; } to { opacity: 1; } }
 .photos.is-drop { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: 16px; }
 .photos__top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .photos__top .seg { margin: 0; }

@@ -8,13 +8,18 @@
  * The solvers run here too (./solver: the ladders' exact tables and their learned rungs' networks, on WebAssembly with
  * their 8-bit weights unless ?qnet=fp32), so the app needs no server at all.
  *
- * Messages in:  { id, op: 'init', base, search } | { id, op, puzzle, ... }   (ops: load, locate, check, scan, post,
- *               solver-status, solver-load)
+ * The networks' and solvers' files are downloaded when the visitor asks for a puzzle's (op download, see ./files.ts)
+ * and kept in the browser; everything here reads them from there.
+ *
+ * Messages in:  { id, op: 'init', base, search } | { id, op, puzzle, ... }   (ops: files, download, load, locate, check,
+ *               scan, post, solver-status, solver-load)
  * Messages out: { id, ok: true, result, pictures } | { id, ok: false, message, status } | { progress }
+ *               | { download: { puzzle, done, total } }
  */
 import * as ort from 'onnxruntime-web/webgpu';
 import highsWasm from 'highs/runtime?url';
 import { setHighsLocator } from './curvy/decode';
+import { bytes, fetchAll, filesState, listed, puzzleFiles, setBase } from './files';
 import type { P2, Picture } from './cv';
 import { resizeArea } from './cv';
 import { type PuzzleService, type Shot, curvyService, malteseService, tangramService } from './services';
@@ -27,6 +32,9 @@ const MAX_SIDE = 2400;
 /** A live check reads the face only when the locator is at least this sure there is one. */
 const CHECK_MIN_CONFIDENCE = 0.3;
 
+/** The runtime's WebAssembly that onnxruntime-web/webgpu loads from ort/ (for WebGPU and WebAssembly alike). */
+const RUNTIME_WASM = 'ort-wasm-simd-threaded.asyncify.wasm';
+
 let base = '';
 let params = new URLSearchParams();
 let backend = '';
@@ -34,6 +42,7 @@ let backend = '';
 function configure(b: string, search: string): void {
   base = b;
   params = new URLSearchParams(search);
+  setBase(b, params.get('cdn') !== '0');
   // The runtime's loader and WebAssembly come from ort/ (see vite.config.ts), never from the app's bundle.
   ort.env.wasm.wasmPaths = new URL('ort/', base).href;
   // Only real errors in the visitor's console (not the runtime's notes on which nodes run where).
@@ -62,12 +71,12 @@ const exists = (url: string) => fetch(url, { method: 'HEAD' }).then((r) => r.ok 
 /** A network's session on WebAssembly: the reader as its 8-bit version (tools/quantize_onnx.py) where there is one,
  * about twice as fast there (not with ?int8=0). */
 async function wasmSession(puzzle: string, name: string): Promise<ort.InferenceSession> {
-  const plain = new URL(`models/${puzzle}/${name}.onnx`, base).href, int8 = new URL(`models/${puzzle}/${name}.int8.onnx`, base).href;
-  const url = name === 'reader' && params.get('int8') !== '0' && (await exists(int8)) ? int8 : plain;
+  const plain = `models/${puzzle}/${name}.onnx`, int8 = `models/${puzzle}/${name}.int8.onnx`;
+  const path = name === 'reader' && params.get('int8') !== '0' && (listed(int8) || (await exists(new URL(int8, base).href))) ? int8 : plain;
   try {
-    return await ort.InferenceSession.create(url, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+    return await ort.InferenceSession.create(new Uint8Array(await bytes(path)), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
   } catch (err) {
-    throw new UserError(`The networks could not be loaded (${url}): ${err}. Make them with tools/export_onnx.py on branch slim-app (see the README).`, 503);
+    throw new UserError(`The networks could not be loaded (${path}): ${err}. Make them with tools/export_onnx.py on branch slim-app (see the README).`, 503);
   }
 }
 
@@ -89,7 +98,7 @@ async function makeNetwork(puzzle: string, name: 'locator' | 'reader'): Promise<
   let s: ort.InferenceSession | null = null, onGpu = false;
   if (await gpu()) {
     try {
-      s = await ort.InferenceSession.create(new URL(`models/${puzzle}/${name}.onnx`, base).href, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' });
+      s = await ort.InferenceSession.create(new Uint8Array(await bytes(`models/${puzzle}/${name}.onnx`)), { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' });
       onGpu = true;
     } catch (err) {
       console.warn(`WebGPU could not run the ${puzzle} ${name}; using WebAssembly`, err);
@@ -127,17 +136,22 @@ async function makeNetwork(puzzle: string, name: 'locator' | 'reader'): Promise<
 const NET_CHUNK = 2048;
 
 async function file(puzzle: string, name: string): Promise<Response> {
-  const r = await fetch(new URL(`solver/${puzzle}/${name}`, base));
-  if (!r.ok || (r.headers.get('content-type') ?? '').includes('text/html')) throw new UserError(`solver/${puzzle}/${name} is missing`, 503);
-  return r;
+  try {
+    return new Response(await bytes(`solver/${puzzle}/${name}`));
+  } catch (err) {
+    throw new UserError(err instanceof Error ? err.message : String(err), 503);
+  }
 }
 
 /** A learned rung's network on WebAssembly (the 8-bit one unless ?qnet=fp32), run through the same queue as the
  * vision networks: one run at a time. */
 async function qvNet(puzzle: string, files: { fp32: string; int8: string }): Promise<QvNet> {
   const name = params.get('qnet') === 'fp32' ? files.fp32 : files.int8;
-  const url = new URL(`solver/${puzzle}/${name}`, base).href;
-  const s = await oneAtATime(() => ort.InferenceSession.create(url, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' })).catch((err) => {
+  const url = `solver/${puzzle}/${name}`;
+  const model = await bytes(url).catch((err) => {
+    throw new UserError(`The solver's network could not be downloaded (${url}): ${err instanceof Error ? err.message : err}.`, 503);
+  });
+  const s = await oneAtATime(() => ort.InferenceSession.create(new Uint8Array(model), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' })).catch((err) => {
     throw new UserError(`The solver's network could not be loaded (${url}): ${err}. Make it with tools/export_solver.py on branch slim-app (see the README).`, 503);
   });
   return {
@@ -220,6 +234,10 @@ function service(id: string): PuzzleService {
   return s;
 }
 
+/** The files this puzzle needs on this device (which reader depends on the device: see ./files.ts). */
+const needed = async (puzzle: string) =>
+  puzzleFiles(puzzle, { gpu: await gpu(), int8Reader: params.get('int8') !== '0', fp32Solver: params.get('qnet') === 'fp32' });
+
 const fractions = (q: readonly P2[], img: Picture) => q.map(([x, y]) => [Math.round((x / img.width) * 1e5) / 1e5, Math.round((y / img.height) * 1e5) / 1e5]);
 
 /** Pictures for the page: each becomes a token in the answer, and its pixels travel alongside. */
@@ -237,6 +255,17 @@ async function handle(msg: any, pictures: Pictures): Promise<unknown> {
     case 'init':
       configure(msg.base, msg.search);
       return { isolated: globalThis.crossOriginIsolated };
+    case 'files':
+      return filesState(await needed(msg.puzzle));
+    case 'download':
+      // ONNX Runtime's own WebAssembly, fetched alongside (into the browser's cache) so the networks start at once.
+      void fetch(new URL(`ort/${RUNTIME_WASM}`, base)).then((r) => r.arrayBuffer()).catch(() => undefined);
+      try {
+        await fetchAll(await needed(msg.puzzle), (p) => postMessage({ download: { puzzle: msg.puzzle, ...p } }));
+      } catch (err) {
+        throw new UserError(`The download stopped: ${err instanceof Error ? err.message : String(err)}`, 503);
+      }
+      return filesState(await needed(msg.puzzle));
     case 'load':
       await s().load();
       return { backend };

@@ -23,6 +23,7 @@ function getWorker(): Worker {
     worker.onmessage = (e: MessageEvent) => {
       const m = e.data;
       if (m.progress) return void document.dispatchEvent(new CustomEvent('scan-progress', { detail: m.progress }));
+      if (m.download) return void document.dispatchEvent(new CustomEvent<DownloadProgress>('download-progress', { detail: m.download }));
       const p = pending.get(m.id);
       if (!p) return;
       pending.delete(m.id);
@@ -115,6 +116,19 @@ export async function health(): Promise<Health> {
   return { version: 'browser', puzzles };
 }
 
+/** A puzzle's networks and solver files on this device: bytes needed, and how many of them this browser keeps. */
+export interface FilesState {
+  readonly total: number;
+  readonly have: number;
+  readonly files: number;
+}
+
+export interface DownloadProgress {
+  readonly puzzle: string;
+  readonly done: number;
+  readonly total: number;
+}
+
 export interface Located {
   readonly width: number;
   readonly height: number;
@@ -141,6 +155,10 @@ export function puzzleApi(id: string) {
   };
   return {
     health: async () => (await health()).puzzles[id],
+    /** What this puzzle needs downloaded here, and how much of it this browser has. */
+    files: () => ask<FilesState>('files', { puzzle: id }),
+    /** Download what is missing (progress comes as 'download-progress' events on the document). */
+    download: () => ask<FilesState>('download', { puzzle: id }),
     loadVision: () => ask<{ backend: string }>('load', { puzzle: id }).then(loaded, failed),
     locate: (photo: Blob, _name: string): Promise<Located> =>
       ask<Located & { backend: string }>('locate', { puzzle: id, photoId: photoId(photo), blob: photo }).then((r) => (loaded(r), r), failed),

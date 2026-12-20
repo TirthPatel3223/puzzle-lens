@@ -1,6 +1,7 @@
 {
  "repo": "TirthPatel3223/puzzle-lens",
  "tag": "assets-2026-12-19",
+ "cdn": "https://huggingface.co/TirthPatel3223/puzzle-lens-assets/resolve/3f1b66319d36c9f5ae1ac43c10818728b4af7b05/",
  "files": [
   {
    "path": "models/curvy/locator.onnx",

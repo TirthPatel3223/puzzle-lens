@@ -87,7 +87,7 @@ npm run assets               # download what is missing or different, and check 
 npm run assets -- --check    # only check
 ```
 
-Vercel runs `npm run assets` before every build (`web/vercel.json`), and so does the Docker `site` image.
+The deployed site does not serve these files itself. Visitors download them from the Hugging Face repository [`TirthPatel3223/puzzle-lens-assets`](https://huggingface.co/TirthPatel3223/puzzle-lens-assets), at the commit that `"cdn"` in `web/assets.json` names (see *What runs where* below). So Vercel only runs `npm run build`. The Docker `site` image still runs `npm run assets`, so that `?cdn=0` can test the site's own copies.
 
 **Make new ones** (after retraining): they are made from the trained checkpoints and ladders on branch [`slim-app`](../../tree/slim-app), with its tools writing straight into this checkout, and then published as a new release:
 
@@ -98,6 +98,13 @@ python tools/export_onnx.py --out <this checkout>/web/public/models
 python tools/quantize_onnx.py --out <this checkout>/web/public/models     # 8-bit readers for computers without WebGPU
 python tools/export_solver.py --pipeline ../Cube_Solving_Pipeline --out <this checkout>/web/public/solver
 python tools/release_assets.py --web <this checkout>/web --upload          # a new release (tag assets-<date>), and web/assets.json
+```
+
+Then put the same files on Hugging Face, laid out like `web/public` (the `models/` and `solver/` folders), and point `"cdn"` in the new `web/assets.json` at that commit, `https://huggingface.co/TirthPatel3223/puzzle-lens-assets/resolve/<commit>/`:
+
+```bash
+hf auth login                                        # once
+hf upload TirthPatel3223/puzzle-lens-assets web/public . --include "models/**" --include "solver/**" --exclude "*.part"
 ```
 
 Then commit the new `web/assets.json` here. A release's files never change, so going back is checking out an older `web/assets.json`.
@@ -120,19 +127,21 @@ SCANS_DIR=../data/real docker compose run --rm browser             # also reads 
 BROWSER_CPUS=2 BROWSER_MEMORY=3g docker compose run --rm browser   # as a slower computer (it reports 2 cores too)
 ```
 
-The `site` container runs `npm ci`, `npm run assets` and `npm run build` on this working tree (your `web/public/models` and `web/public/solver` are used when they match `web/assets.json`) and serves `web/dist` with nginx, set up like `web/vercel.json`: the isolation headers on every file, hashed assets cached for good, text compressed, and a missing file a plain 404. The `browser` container is Playwright's Chromium: for each puzzle it types a scrambled state, checks and solves it, first with an empty cache and then again (`REPEAT`), and reports the load, check and solve times, the megabytes downloaded and any console errors. It has no GPU, so it runs as a computer without WebGPU does (WebAssembly only). Without Docker, the same visitor runs in your own Chrome: `cd web/e2e && npm install && SITE_URL=http://localhost:4173 BROWSER_CHANNEL=chrome node smoke.mjs` against `npm run preview`. Measured times, with and without the isolation headers, are in [docs/performance.md](docs/performance.md).
+The `site` container runs `npm ci`, `npm run assets` and `npm run build` on this working tree (your `web/public/models` and `web/public/solver` are used when they match `web/assets.json`) and serves `web/dist` with nginx, set up like `web/vercel.json`: the isolation headers on every file, hashed assets cached for good, text compressed, and a missing file a plain 404. The `browser` container is Playwright's Chromium. It opens the site through a relay on `localhost`, so the page is a secure context like the deployed https site: Cache Storage, `crypto.subtle` and the isolation headers all work, which plain `http://site` would not allow. For each puzzle it presses *Download the networks*, then types a scrambled state, checks and solves it, first with an empty cache and then again (`REPEAT`), and reports the load, check and solve times, the megabytes downloaded and any console errors. It has no GPU, so it runs as a computer without WebGPU does (WebAssembly only). Without Docker, the same visitor runs in your own Chrome: `cd web/e2e && npm install && SITE_URL=http://localhost:4173 BROWSER_CHANNEL=chrome node smoke.mjs` against `npm run preview`. Measured times, with and without the isolation headers, are in [docs/performance.md](docs/performance.md).
 
-**Deploy:** `web/dist` (with `models/` and `solver/` copied in by the build) is static files: put it on any static host. Serve it with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, or WebAssembly runs on one thread (several times slower). On Vercel, `web/vercel.json` sets them (make `web` the project's root directory). GitHub Pages cannot send headers, so there the solvers and the networks on WebAssembly run on one thread.
+**Deploy:** `web/dist` is static files: put it on any static host (the networks and solver files come from Hugging Face). Serve it with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, or WebAssembly runs on one thread (several times slower). On Vercel, `web/vercel.json` sets them (make `web` the project's root directory). GitHub Pages cannot send headers, so there the solvers and the networks on WebAssembly run on one thread.
 
 **What runs where.** Everything runs in the browser, on the visitor's own device, in a Web Worker: photos, the live webcam check, the scan, the legality check, the 3D model, and solving. The vision networks run on ONNX Runtime Web (on the GPU with WebGPU where the browser has it, otherwise on WebAssembly with up to 4 threads and the 8-bit readers). The solvers run on WebAssembly: each ladder rung is an exact table (a byte per state, by the state's rank) or a Q* search guided by its 8-bit Q-network (`?qnet=fp32` for the float ones). Every solution is replayed on the solver's own tables, on the scanner's model of the puzzle (the Curvy Copter Plus: move by move on its legality oracle) and on the 3D engine before you see it.
 
-A visitor downloads each solver on its first use: about 28 MB for the Maltese Gear Cube (its exact tables are 21 MB), 8 MB for the Curvy Copter Plus, 6 MB for the Tangram Cube Extreme. It starts loading while you check the state.
+**Each puzzle's files are downloaded only when the visitor asks.** A puzzle's page has a *Download the networks* button and a progress bar. It downloads the scanner's networks for that device (the full reader with WebGPU, the 8-bit one without) and that puzzle's solver: with WebGPU 85 MB for the Maltese Gear Cube, 53 MB for the Tangram Cube Extreme and 60 MB for the Curvy Copter Plus (without it: 68, 41 and 49 MB). Photos, the webcam and typed states unlock once the networks have started. The files download all at once, the large ones in 4 MB pieces, six requests at a time. Each one is checked against its SHA-256 in `web/assets.json` and kept in the browser's Cache Storage, so a returning visitor downloads nothing and sees no button. Other puzzles' files are never fetched. The code is in `web/src/local/files.ts`.
+
+The files come from `"cdn"` in `web/assets.json`: a commit of the Hugging Face repository `TirthPatel3223/puzzle-lens-assets`, laid out like `web/public`. A pinned commit never changes, and each file is checked against its SHA-256 anyway. Any host works if it sends `Access-Control-Allow-Origin`; without it, the isolated page cannot read the files. Without `"cdn"`, or with `?cdn=0`, the files come from the site itself. Vercel serves files this large slowly (about 0.2–0.3 MB/s measured from Chrome), while from Hugging Face the Maltese Gear Cube's 85 MB downloaded and started in under 9 s.
 
 **How fast.** A scan takes about 1 s after *Read the puzzle* (measured in Chrome on a laptop's integrated GPU: Maltese 1.0 s, Tangram 0.8 s, Curvy 1.4 s; it was 20–46 s). Each photo is read once, with one look, as soon as its face is found, so most of the work is done while the other photos come in. Only when that answer is not legal and clear (a margin under 10 nats) are the photos read again with every look (3 to 5, nudged and averaged), which gives exactly the old answer. On the CPU (`?ep=wasm`, or no WebGPU) the networks take about 4× longer; `?int8=0` uses the float readers there, `?threads=N` sets the threads.
 
 **How fast a solve is** (Chrome, WebAssembly, 4 threads, 8-bit Q-networks): Maltese about 10–15 s, Tangram about 1–2 s, Curvy a second or two (its shape walk is already done when a jumbled scan is checked).
 
-The networks load on the first photo (a few seconds). Choose the puzzle in the drop-down at the top of the side panel (or open `?puzzle=tangram-cube-extreme`).
+Choose the puzzle in the drop-down at the top of the side panel (or open `?puzzle=tangram-cube-extreme`).
 
 **What works without them:**
 

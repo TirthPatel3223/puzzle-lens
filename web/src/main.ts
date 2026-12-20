@@ -17,5 +17,5 @@ themeBtn.addEventListener('click', () => {
 
 const app = new App([maltese, tangram, curvy], { photos: new PhotosScreen(), check: new CheckScreen(), solve: new SolveScreen() });
 app.go('photos');
-void app.warm();
+void app.checkFiles();
 setInterval(() => void app.refreshHealth(), 15000);

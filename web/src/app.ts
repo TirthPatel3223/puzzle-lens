@@ -1,4 +1,4 @@
-import { ApiError, type Checked, type Health, type PuzzleApi, type PuzzleHealth, health } from './api';
+import { ApiError, type Checked, type DownloadProgress, type Health, type PuzzleApi, type PuzzleHealth, health } from './api';
 import { type ColoursInfo, Palette } from './palette';
 import type { Mat3, Vec3 } from './vendor/puzzle/vec';
 import type { ViewPreset } from './vendor/render/scene';
@@ -161,6 +161,18 @@ export interface Screen {
   leave?(): void;
 }
 
+/** A puzzle's files on this device: not known yet, to download, downloading, kept here and its networks starting,
+ * ready (the networks run), or a download or start that failed. */
+export interface PuzzleFiles {
+  state: 'checking' | 'missing' | 'downloading' | 'starting' | 'ready' | 'error';
+  done: number;
+  total: number;
+  /** When this download started, and how much was there then (for its speed). */
+  startedAt?: number;
+  startedWith?: number;
+  error?: string;
+}
+
 let nextShotId = 1;
 export const newShotId = () => nextShotId++;
 
@@ -176,6 +188,7 @@ export class App {
   private readonly sessions: Session[];
   private current: Screen | null = null;
   private toastTimer = 0;
+  private readonly filesById = new Map<string, PuzzleFiles>();
 
   constructor(drivers: readonly Driver[], private readonly screens: Record<Step, Screen>) {
     this.sessions = drivers.map((d) => new Session(d));
@@ -206,7 +219,7 @@ export class App {
     history.replaceState(null, '', url);
     document.title = `Puzzle Lens · ${next.driver.title}`;
     this.go('photos');
-    void this.warm();
+    void this.checkFiles();
   }
 
   clearShots(): void {
@@ -284,7 +297,10 @@ export class App {
     if (!ph) p.textContent = 'Loading…';
     else {
       const v = ph.vision;
-      const vision = v.error ? 'the networks failed to load' : v.loaded ? `photos are read in this browser (${v.device ?? 'ready'})` : 'the networks load in this browser on the first photo';
+      const f = this.files();
+      const vision = v.error ? 'the networks failed to load'
+        : v.loaded ? `photos are read in this browser (${v.device ?? 'ready'})`
+        : f.state === 'ready' ? 'the networks are in this browser' : 'the networks run in this browser once downloaded';
       const solver = {
         'not-loaded': 'the solver loads here on the first solve', loading: 'the solver is loading', ready: 'the solver is ready, here too',
         missing: 'the solver is not installed (web/public/solver)', error: 'the solver failed to load',
@@ -304,14 +320,75 @@ export class App {
     return this.health;
   }
 
-  /** Load the puzzle's networks in the background so the first scan is quick. */
-  async warm(): Promise<void> {
-    await this.refreshHealth();
-    if (!this.puzzleHealth()?.vision.loaded)
-      void this.driver.api.loadVision().then(() => this.refreshHealth(), (err) => {
-        this.error(err);
-        void this.refreshHealth();
-      });
+  /** This puzzle's files (or another's). */
+  files(id = this.driver.id): PuzzleFiles {
+    let f = this.filesById.get(id);
+    if (!f) this.filesById.set(id, (f = { state: 'checking', done: 0, total: 0 }));
+    return f;
+  }
+
+  private filesChanged(id: string): void {
+    document.dispatchEvent(new CustomEvent('files-changed', { detail: id }));
+    document.querySelectorAll('.server-line').forEach((el) => el.replaceWith(this.serverLine()));
+  }
+
+  /** Does this browser have the puzzle's files? If it does, its networks are started at once. */
+  async checkFiles(): Promise<void> {
+    const d = this.driver, f = this.files(d.id);
+    if (f.state !== 'checking' && f.state !== 'missing' && f.state !== 'error') return;
+    try {
+      const s = await d.api.files();
+      Object.assign(f, { state: s.have >= s.total ? 'starting' : 'missing', done: s.have, total: s.total, error: undefined });
+    } catch (err) {
+      Object.assign(f, { state: 'error', error: err instanceof Error ? err.message : String(err) });
+    }
+    this.filesChanged(d.id);
+    if (this.files(d.id).state === 'starting') await this.start(d);
+  }
+
+  /** Download this puzzle's networks and solver files (the visitor asked to). */
+  async downloadFiles(): Promise<void> {
+    const d = this.driver, f = this.files(d.id);
+    if (f.state !== 'missing' && f.state !== 'error') return;
+    Object.assign(f, { state: 'downloading', startedAt: performance.now(), startedWith: f.done, error: undefined });
+    this.filesChanged(d.id);
+    let shown = 0;
+    const onProgress = (e: Event) => {
+      const p = (e as CustomEvent<DownloadProgress>).detail;
+      if (p.puzzle !== d.id) return;
+      f.done = p.done;
+      f.total = p.total;
+      const now = performance.now();
+      if (now - shown > 100 || p.done >= p.total) {
+        shown = now;
+        this.filesChanged(d.id);
+      }
+    };
+    document.addEventListener('download-progress', onProgress);
+    try {
+      const s = await d.api.download();
+      Object.assign(f, { state: 'starting', done: s.have, total: s.total });
+    } catch (err) {
+      Object.assign(f, { state: 'error', error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      document.removeEventListener('download-progress', onProgress);
+      this.filesChanged(d.id);
+    }
+    if (this.files(d.id).state === 'starting') await this.start(d);
+  }
+
+  /** Start the puzzle's networks from the downloaded files (and ONNX Runtime's own WebAssembly): photos are taken once
+   * they run, so the first one is read at once. */
+  private async start(d: Driver): Promise<void> {
+    const f = this.files(d.id);
+    try {
+      await d.api.loadVision();
+      f.state = 'ready';
+    } catch (err) {
+      Object.assign(f, { state: 'error', error: `The networks could not be started: ${err instanceof Error ? err.message : String(err)}` });
+    }
+    this.filesChanged(d.id);
+    void this.refreshHealth();
   }
 }
 

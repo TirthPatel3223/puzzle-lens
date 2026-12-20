@@ -50,9 +50,17 @@ export class PhotosScreen implements Screen {
   private takenUntil = 0;
   private takenNumber = 0;
   private busy = false;
+  private wrapEl!: HTMLElement;
+  private gateEl!: HTMLElement;
+  private typedBtn: HTMLButtonElement | null = null;
 
   private get protocol() {
     return this.app.driver.photos;
+  }
+
+  /** The puzzle's networks are in this browser: photos can be taken and read. */
+  private get ready(): boolean {
+    return this.app.files().state === 'ready';
   }
 
   enter(app: App): void {
@@ -60,11 +68,88 @@ export class PhotosScreen implements Screen {
     this.buildWork();
     this.buildPanel();
     this.renderSlots();
+    this.renderGate();
+    document.addEventListener('files-changed', this.onFiles);
     void app.refreshHealth();
   }
 
   leave(): void {
     this.stopWebcam();
+    document.removeEventListener('files-changed', this.onFiles);
+  }
+
+  private onFiles = (e: Event) => {
+    if ((e as CustomEvent<string>).detail !== this.app.driver.id) return;
+    const wasLocked = this.wrapEl.classList.contains('is-locked');
+    this.renderGate();
+    this.updateReadButton();
+    // The webcam was chosen before this puzzle's networks were here: open it now.
+    if (wasLocked && this.ready && this.mode === 'webcam') this.showMode();
+  };
+
+  /** Until the puzzle's networks are downloaded: a card to download them (and how far it has got); photos wait. */
+  private renderGate(): void {
+    const f = this.app.files();
+    const ready = f.state === 'ready';
+    this.wrapEl.classList.toggle('is-locked', !ready);
+    if (this.typedBtn) {
+      this.typedBtn.disabled = !ready;
+      this.typedBtn.title = ready ? '' : 'Download this puzzle’s networks first (its decoder and solver use them)';
+    }
+    this.gateEl.hidden = ready;
+    if (ready) return void this.gateEl.replaceChildren();
+    const mb = (b: number, digits = 0) => (b / 1e6).toFixed(digits);
+    const title = this.app.driver.title;
+    const left = Math.max(0, f.total - f.done);
+    if (f.state === 'checking') {
+      this.gateEl.replaceChildren(h('p', 'download__text', '<span class="spinner"></span> Looking for this puzzle’s networks in this browser…'));
+      return;
+    }
+    if (f.state === 'starting') {
+      const bar = h('div', 'download__bar');
+      bar.append(h('span', 'download__fill download__fill--busy'));
+      this.gateEl.replaceChildren(
+        h('p', 'eyebrow', `Starting the networks for ${escapeHtml(title)}`),
+        bar,
+        h('p', 'download__text', '<span class="spinner"></span> Setting them up on this device…'),
+      );
+      return;
+    }
+    if (f.state === 'downloading') {
+      const pct = f.total ? (100 * f.done) / f.total : 0;
+      const secs = f.startedAt ? (performance.now() - f.startedAt) / 1000 : 0;
+      const rate = secs > 1.5 ? (f.done - (f.startedWith ?? 0)) / secs : 0;
+      const eta = rate > 0 ? Math.ceil(left / rate) : null;
+      const bar = h('div', 'download__bar');
+      bar.setAttribute('role', 'progressbar');
+      bar.setAttribute('aria-valuemin', '0');
+      bar.setAttribute('aria-valuemax', '100');
+      bar.setAttribute('aria-valuenow', String(Math.round(pct)));
+      bar.append(h('span', 'download__fill'));
+      (bar.firstChild as HTMLElement).style.width = `${pct.toFixed(1)}%`;
+      const said = `${mb(f.done, 1)} of ${mb(f.total, 1)} MB${rate ? ` · ${(rate / 1e6).toFixed(1)} MB/s` : ''}${eta !== null ? ` · about ${eta < 60 ? `${eta} s` : `${Math.ceil(eta / 60)} min`} left` : ''}`;
+      this.gateEl.replaceChildren(
+        h('p', 'eyebrow', `Downloading the networks for ${escapeHtml(title)}`),
+        bar,
+        h('p', 'download__text', said),
+        h('p', 'hint', 'You can take photos as soon as this bar is full.'),
+      );
+      return;
+    }
+    const btn = button(f.state === 'error' ? 'Try again' : `Download the networks (${mb(left)} MB)`, 'btn btn--primary', () => void this.app.downloadFiles());
+    const kept = f.done > 0 && f.state !== 'error' ? ` ${mb(f.done)} MB of it is here already.` : '';
+    this.gateEl.replaceChildren(
+      h('p', 'eyebrow', `Networks for ${escapeHtml(title)}`),
+      h(
+        'p',
+        'download__text',
+        f.state === 'error'
+          ? `<span class="t-problem">${escapeHtml(f.error ?? 'The download failed.')}</span>`
+          : `The scanner’s networks and the solver for this puzzle run in your browser. Download them once (${mb(f.total)} MB) and this browser keeps them for your next visit.${kept}`,
+      ),
+      h('div', 'actions'),
+    );
+    this.gateEl.lastElementChild!.append(btn);
   }
 
   // ------------------------------------------------------------------ work area
@@ -78,6 +163,7 @@ export class PhotosScreen implements Screen {
     const tab = (id: 'upload' | 'webcam', label: string) => {
       const b = button(label, id === this.mode ? 'is-on' : '', () => {
         if (this.mode === id) return;
+        if (!this.ready) return this.app.toast('Download the networks for this puzzle first.', 'info');
         this.mode = id;
         seg.querySelectorAll('button').forEach((x) => x.classList.toggle('is-on', x === b));
         this.showMode();
@@ -87,7 +173,9 @@ export class PhotosScreen implements Screen {
     };
     seg.append(tab('upload', 'Upload photos'), tab('webcam', 'Use the webcam'));
     top.append(seg, h('p', 'photos__hint', 'Six faces, straight on, any order, any way up: the scanner works out which face is which.'));
-    wrap.append(top);
+    this.wrapEl = wrap;
+    this.gateEl = h('section', 'card download');
+    wrap.append(this.gateEl, top);
 
     const cam = h('div', 'webcam');
     cam.id = 'webcam';
@@ -127,7 +215,7 @@ export class PhotosScreen implements Screen {
 
   private showMode(): void {
     const cam = document.getElementById('webcam')!;
-    if (this.mode === 'webcam') {
+    if (this.mode === 'webcam' && this.ready) {
       cam.hidden = false;
       void this.startWebcam(cam);
     } else {
@@ -217,13 +305,14 @@ export class PhotosScreen implements Screen {
     const n = this.app.shots.length;
     const want = COUNT;
     const ready = n === want && this.app.shots.every((s) => s.status === 'ready');
-    this.readBtn.disabled = !ready || this.busy;
+    this.readBtn.disabled = !ready || this.busy || !this.ready;
     this.countEl.textContent = `${n} of ${want} photos`;
   }
 
   private addFiles(files: File[]): void {
     const room = COUNT - this.app.shots.length;
     if (!files.length) return;
+    if (!this.ready) return this.app.toast('Download the networks for this puzzle first.', 'info');
     if (room <= 0) {
       this.app.toast(`There are ${COUNT} photos already. Remove one to add another.`, 'info');
       return;
@@ -561,6 +650,7 @@ export class PhotosScreen implements Screen {
   private capture(): void {
     // Whatever happens, the hold starts over (so a failed auto-capture is not retried every frame).
     this.hold.reset();
+    if (!this.ready) return;
     const video = document.querySelector<HTMLVideoElement>('#webcam video');
     if (!video || !video.videoWidth) {
       this.app.toast('The webcam is not ready yet.', 'info');
@@ -624,8 +714,7 @@ export class PhotosScreen implements Screen {
     const err = h('p', 'alg__error');
     err.hidden = true;
     const row = h('div', 'actions');
-    row.append(
-      button('Check it', 'btn btn--ghost', async () => {
+    this.typedBtn = button('Check it', 'btn btn--ghost', async () => {
         err.hidden = true;
         try {
           const ses = this.app.ses;
@@ -636,8 +725,9 @@ export class PhotosScreen implements Screen {
           err.textContent = e instanceof Error ? e.message : String(e);
           err.hidden = false;
         }
-      }),
-    );
+      });
+    this.typedBtn.disabled = !this.ready;
+    row.append(this.typedBtn);
     c.append(h('p', 'mode-note', t.note), area, row, err);
     return c;
   }

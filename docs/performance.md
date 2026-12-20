@@ -77,8 +77,32 @@ Times in seconds: first visit / repeat visit.
 | Maltese | 76 MB | 0 MB | locator 23.2, solver tables 20.8, reader 17, ONNX Runtime wasm 7.3, solver networks 4.2 + 2.6 |
 | Curvy | 58 MB | 0 MB | locator 23.2, reader 12, ONNX Runtime wasm 7.3, oracle 3.7, solver networks 3.6 + 2.7 + 2.5 |
 
-The photo-reading networks (locator and reader) download when the page opens, even if the visitor only types a
-state.
+In runs 1–3, the photo-reading networks (locator and reader) downloaded when the page opened, even if the visitor
+only typed a state.
+
+## Run 4: the download button (2026-12-20)
+
+Report `2026-12-20-4-download-button.json`, set up as run 3 (isolated, 4 cores, 4 threads). A puzzle's networks and
+solver now download only when the visitor presses *Download the networks* on that puzzle's page, all at once and in
+4 MB pieces, and they are kept in Cache Storage. Photos unlock once the networks have started. The test browser opens
+the site through a relay on `localhost`, so the page is a secure context like the https site.
+
+All 12 visits passed. Times in seconds, first visit / repeat visit:
+
+| | Tangram | Maltese | Curvy |
+|---|---|---|---|
+| Networks downloaded and started (first visit only) | 1.3 | 1.3 | 1.3 |
+| Typed: check | 1.0 / 1.0 | 1.0 / 0.9 | 4.2 / 3.7 |
+| Typed: solve | 6.5 / 6.0 | 40.5 / 44.6 | 23.3 / 20.0 |
+| Photos: read | 1.7 / 1.6 | 1.8 / 1.7 | 2.9 / 2.7 |
+| Photos: solve | 6.0 / 6.0 | 46.4 / 43.3 | 33.5 / 30.5 |
+| Downloaded, first visit / repeat | 48.6 / 0 MB | 76 / 0 MB | 58 / 0 MB |
+
+- **Photos read faster** (Maltese 1.8 s, was 2.4; Curvy 2.9 s, was 5.3), because the networks are already running
+  when the photos arrive.
+- **Solves are unchanged** from run 3.
+- **The 1.3 s download is from a server on the same machine.** On the deployed site it depends on the host. Measured
+  from Chrome on 2026-12-19, Vercel sent these files at 0.2–0.3 MB/s and Hugging Face at 3.0 MB/s.
 
 ## For comparison: your own Chrome
 

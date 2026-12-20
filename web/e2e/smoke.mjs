@@ -1,7 +1,8 @@
 // A visitor in a real browser (Chromium): for each puzzle, open the site, type a scrambled state, check it, solve it,
 // and time each step; with SCANS_DIR, also upload a real scan's six photos and read them first. Each puzzle starts in
 // a fresh browser profile on disk (an empty cache, as a first visit); REPEAT=2 does it once more in the same profile,
-// as a returning visitor whose browser kept the files.
+// as a returning visitor whose browser kept the files. A puzzle's networks are downloaded when the visitor presses its
+// download button: the visitor does that first (a returning visitor finds them kept, and has no button to press).
 //
 //   docker compose run --rm browser                         (in Docker: see docker-compose.yml)
 //   SITE_URL=http://localhost:4173 BROWSER_CHANNEL=chrome node smoke.mjs     (your own Chrome, against npm run preview)
@@ -13,11 +14,14 @@
 // would, and the app sizes its threads from it; docker-compose.yml sets it to the container's CPU limit). Exits 1 when
 // any step fails.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { request, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 
-const SITE = (process.env.SITE_URL ?? 'http://localhost:8080').replace(/\/$/, '');
+const TARGET = (process.env.SITE_URL ?? 'http://localhost:8080').replace(/\/$/, '');
+/** Where the browser opens the site: TARGET, or a relay to it on localhost (see relay()). */
+let SITE = TARGET;
 const REPEAT = Math.max(1, Number(process.env.REPEAT ?? 1));
 const TIMEOUT = 1000 * Number(process.env.TIMEOUT_S ?? 300);
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
@@ -101,6 +105,16 @@ async function visit(context, p, mode, run) {
     await page.goto(`${SITE}/?puzzle=${p.id}${CPUS ? `&threads=${Math.min(4, CPUS)}` : ''}`);
     await page.getByRole('button', { name: 'Check it' }).waitFor({ timeout: TIMEOUT });
     row.loadS = seconds(t);
+    // The puzzle's networks: kept from a visit before, or downloaded now.
+    const download = page.getByRole('button', { name: /^Download the networks/ });
+    await Promise.race([download.waitFor({ timeout: TIMEOUT }), page.locator('.photos:not(.is-locked)').waitFor({ timeout: TIMEOUT })]);
+    if (await download.count()) {
+      t = performance.now();
+      await download.click();
+      await page.locator('.photos:not(.is-locked)').waitFor({ timeout: TIMEOUT });
+      row.downloadS = seconds(t);
+    }
+    t = performance.now();
     if (run === 1 && mode === 'typed') {
       row.env = await page.evaluate(async () => ({
         crossOriginIsolated: globalThis.crossOriginIsolated, cpus: navigator.hardwareConcurrency, memoryGB: navigator.deviceMemory ?? null,
@@ -133,16 +147,32 @@ async function visit(context, p, mode, run) {
   return row;
 }
 
+/**
+ * Plain http is a secure context only on localhost. Anywhere else (http://site, inside Docker) the browser has no
+ * Cache Storage and no crypto.subtle, and ignores the isolation headers, unlike a visitor on the deployed https site.
+ * So the browser opens the site through a relay on localhost that passes every request on as it is.
+ */
+async function relay() {
+  const host = new URL(TARGET).hostname;
+  if (!TARGET.startsWith('http:') || ['localhost', '127.0.0.1', '[::1]'].includes(host)) return;
+  const server = createServer((req, res) => {
+    const up = request(new URL(req.url, TARGET), { method: req.method, headers: { ...req.headers, host: new URL(TARGET).host } }, (r) => {
+      res.writeHead(r.statusCode ?? 502, r.headers);
+      r.pipe(res);
+    });
+    up.on('error', () => res.writeHead(502).end());
+    req.pipe(up);
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  SITE = `http://localhost:${server.address().port}`;
+  server.unref();
+}
+
 async function main() {
+  await relay();
   const home = await waitForSite();
   const headers = Object.fromEntries(['cross-origin-opener-policy', 'cross-origin-embedder-policy'].map((h) => [h, home.headers.get(h)]));
   const launch = { channel: process.env.BROWSER_CHANNEL || undefined, headless: !process.env.HEADED, viewport: { width: 1280, height: 900 } };
-  // Plain http is a secure context only on localhost: anywhere else (http://site, inside Docker) Chrome ignores the
-  // isolation headers and the solver runs on one thread. A deployed site is https, so treat this origin as one.
-  const host = new URL(SITE).hostname;
-  if (SITE.startsWith('http:') && !['localhost', '127.0.0.1', '[::1]'].includes(host)) {
-    launch.args = [`--unsafely-treat-insecure-origin-as-secure=${new URL(SITE).origin}`];
-  }
   const rows = [];
   for (const p of PUZZLES) {
     for (const mode of ['typed', ...(scanFor(p.key) ? ['photos'] : [])]) {
@@ -170,7 +200,7 @@ async function main() {
         row.largest = [...files].sort((a, b) => b[1] - a[1]).slice(0, 8).filter(([, n]) => n > 1e5).map(([f, n]) => `${f} ${mb(n)} MB`);
         rows.push(row);
         console.log(`${row.ok ? 'ok  ' : 'FAIL'} ${p.name} (${mode}, ${run === 1 ? 'first visit' : 'repeat visit'})` +
-          (row.loadS != null ? `  load ${row.loadS} s` : '') + (row.readS != null ? `  photos read ${row.readS} s` : '') +
+          (row.loadS != null ? `  load ${row.loadS} s` : '') + (row.downloadS != null ? `  networks downloaded ${row.downloadS} s` : '') + (row.readS != null ? `  photos read ${row.readS} s` : '') +
           (row.checkS != null ? `  check ${row.checkS} s` : '') + (row.solveS != null ? `  solve ${row.solveS} s` : '') +
           `  ${row.downloadedMB} MB` + (row.summary ? `\n     ${row.summary}` : '') + (row.error ? `\n     ${row.error}` : '') +
           (row.errors.length ? `\n     console: ${row.errors.join(' | ')}` : ''));
@@ -181,7 +211,7 @@ async function main() {
       rmSync(profile, { recursive: true, force: true });
     }
   }
-  const report = { site: SITE, at: new Date().toISOString(), cpus: CPUS, headers, rows };
+  const report = { site: TARGET, at: new Date().toISOString(), cpus: CPUS, headers, rows };
   if (process.env.OUT_DIR) {
     mkdirSync(process.env.OUT_DIR, { recursive: true });
     const f = join(process.env.OUT_DIR, `report-${report.at.replace(/[:.]/g, '-')}.json`);

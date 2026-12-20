@@ -47,6 +47,8 @@ export function setHighsLocator(locate: (file: string) => string): void {
   highsLocate = locate;
 }
 const getHighs = () => (highsPromise ??= highsLoader(highsLocate ? { locateFile: highsLocate } : undefined));
+/** Start loading the solver (its WebAssembly takes a moment to compile), so the first decode does not wait for it. */
+export const warmSolver = (): Promise<unknown> => getHighs();
 
 /** The integer program's variables and constraints (they do not depend on the evidence). */
 export class Program {

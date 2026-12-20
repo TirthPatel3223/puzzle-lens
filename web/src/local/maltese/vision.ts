@@ -8,7 +8,7 @@
 import { type ColourLayout, PRIOR } from '../colours';
 import { type M3, type P2, type Picture, inv3, mul3, perspectiveTransform, planeMap, warp } from '../cv';
 import { mod, permutations, product, range } from '../util';
-import { type Network, type NetworkLoader, Vision, meanLooks, preparePhoto, writeContext } from '../vision';
+import { type NetworkLoader, Vision, writeContext } from '../vision';
 import { type DecodeResult, decodeProbs } from './decode';
 import { FACE_NAMES, type MalteseLayout, N_CELLS, N_COLOURS, N_GEARS, loadLayout } from './layout';
 
@@ -17,6 +17,8 @@ export const CROP = 96, CONTEXT = 96, CONTEXT_HALF = 1.25;
 const CANON: Record<string, [[number, number], number]> = { star: [[-0.5, 0.5], 0.47], gear: [[0, 0.44], 0.38], edge: [[0, 0.86], 0.28], centre: [[0, 0], 0.3] };
 const CROPS: [string, number][] = [...range(4).map((p) => ['star', p] as [string, number]), ...range(4).map((p) => ['gear', p] as [string, number]), ...range(4).map((p) => ['edge', p] as [string, number]), ['centre', 0]];
 const COLOUR_CANDIDATES = 3;
+/** Looks per photo when one is not enough (see ``scan``). */
+const LOOKS = 5;
 export const DOUBT_NATS = 10.0;
 
 const rotCw = (p: number): M3 => {
@@ -98,6 +100,51 @@ const pickRows = (a: Float64Array, k: number, rows: readonly number[]) => {
   return out;
 };
 
+interface QuickTables {
+  /** Slots spanning two or three faces: their faces (sorted), and per option its parts grouped by face in the order
+   * the slot names them (each face's parts come together): the face's axis and each part's cell * 6 + colour. */
+  slots: { faces: number[]; options: { axis: number; offs: number[] }[][] }[];
+  perms: Int32Array; turnsList: Int32Array; F: number; others: number[];
+  /** Per slot and turn tuple: the table offset the five turns add (the F face is upright). */
+  turnOffset: Int32Array;
+}
+let quickCache: QuickTables | null = null;
+
+function quickTables(layout: MalteseLayout): QuickTables {
+  if (quickCache) return quickCache;
+  const slots: QuickTables['slots'] = [];
+  for (const slot of [...layout.corners, ...layout.radial]) {
+    const faces = [...new Set(slot.cells.map((c) => Math.floor(c / 16)))].sort((a, b) => a - b);
+    if (faces.length < 2) continue;
+    if (faces.length > 3) throw new Error(`slot ${slot.name} spans ${faces.length} faces`);
+    const options = slot.options.map((o) => {
+      const groups: { axis: number; offs: number[] }[] = [];
+      slot.cells.forEach((cell, t) => {
+        const axis = faces.indexOf(Math.floor(cell / 16)), off = (cell % 16) * 6 + o.colours[t];
+        if (groups.length && groups[groups.length - 1].axis === axis) groups[groups.length - 1].offs.push(off);
+        else if (groups.some((g) => g.axis === axis)) throw new Error(`slot ${slot.name}: a face's cells are not together`);
+        else groups.push({ axis, offs: [off] });
+      });
+      return groups;
+    });
+    slots.push({ faces, options });
+  }
+  const F = FACE_NAMES.indexOf('F'), others = range(6).filter((f) => f !== F);
+  const turns = product(range(5).map(() => range(4)));
+  const turnOffset = new Int32Array(slots.length * turns.length);
+  slots.forEach(({ faces }, t) => turns.forEach((tt, ti) => {
+    let idx = 0;
+    for (const f of faces) idx = idx * 24 + (f === F ? 0 : tt[others.indexOf(f)]);
+    turnOffset[t * turns.length + ti] = idx;
+  }));
+  return (quickCache = {
+    slots,
+    perms: Int32Array.from(permutations(5).flatMap((p) => p.map((x) => x + 1))),
+    turnsList: Int32Array.from(turns.flat()),
+    F, others, turnOffset,
+  });
+}
+
 /** What one photo shows, in the photo's orientation: (16, 6), (4, 6), (4, 4) probabilities. */
 export class FaceReading {
   constructor(readonly cells: Float64Array, readonly gearColour: Float64Array, readonly gearQuarter: Float64Array) {}
@@ -172,17 +219,15 @@ export class MalteseVision extends Vision {
   };
 
   /** Probabilities for the face inside ``quad``, averaged over ``looks`` slightly nudged cut-outs. */
-  async read(img: Picture, quad: readonly P2[], looks = 5): Promise<FaceReading> {
-    const net: Network = await this.reader();
-    const b = this.batch(img, quad, CROPS.length, CROP, CONTEXT, looks, 640, this.cut);
-    const out = await net.run({ crops: b.crops, context: b.context });
-    const star = meanLooks(out.star), edge = meanLooks(out.edge), centre = meanLooks(out.centre);
+  async read(img: Picture, quad: readonly P2[], looks = LOOKS): Promise<FaceReading> {
+    const out = await this.readLooks(img, quad, CROPS.length, CROP, CONTEXT, looks, 640, this.cut);
+    const { star, edge, centre } = out;
     const { star: sc, edge: ec, centre: cc } = faceCells(this.layout);
     const cells = new Float64Array(16 * N_COLOURS);
     sc.forEach((c, i) => cells.set(star.subarray(i * 6, i * 6 + 6), c * 6));
     ec.flat().forEach((c, i) => cells.set(edge.subarray(i * 6, i * 6 + 6), c * 6));
     cc.forEach((c, i) => cells.set(centre.subarray(i * 6, i * 6 + 6), c * 6));
-    return new FaceReading(cells, meanLooks(out.gear_colour), meanLooks(out.gear_quarter));
+    return new FaceReading(cells, out.gear_colour, out.gear_quarter);
   }
 
   assemble(readings: FaceReading[], turns: number[], faces: number[]): [Float64Array, Float64Array, Float64Array] {
@@ -245,6 +290,7 @@ export class MalteseVision extends Vision {
    * [faces per photo, turn per photo, score]. Photo 0 is the F face, upright. */
   quick(readings: FaceReading[], top: number): [number[], number[], number][] {
     const layout = this.layout;
+    const q = quickTables(layout);
     const logp = new Float64Array(24 * 16 * 6);                // photo * 4 + turn, cell, colour
     readings.forEach((reading, p) => {
       for (let k = 0; k < 4; k++) {
@@ -252,67 +298,95 @@ export class MalteseVision extends Vision {
         for (let i = 0; i < 96; i++) logp[(4 * p + k) * 96 + i] = Math.log(Math.min(1, Math.max(1e-6, c[i])));
       }
     });
-    const tables: { faces: number[]; table: Float64Array }[] = [];
-    for (const slot of [...layout.corners, ...layout.radial]) {
-      const faces = [...new Set(slot.cells.map((c) => Math.floor(c / 16)))].sort((a, b) => a - b);
-      if (faces.length < 2) continue;
-      const size = 24 ** faces.length;
+    // Per slot, the best option's score for every way its faces can be shown: the parts are added in the slot's order,
+    // as the Python side's broadcast sums are.
+    const tables = q.slots.map(({ faces, options }) => {
+      const D = faces.length, size = 24 ** D;
       const best = new Float64Array(size).fill(-Infinity);
-      for (const option of slot.options) {
-        const parts = slot.cells.map((cell, t) => ({ axis: faces.indexOf(Math.floor(cell / 16)), cell: cell % 16, colour: option.colours[t] }));
-        for (let idx = 0; idx < size; idx++) {
-          let v = 0, rem = idx;
-          const coord: number[] = [];
-          for (let a = faces.length - 1; a >= 0; a--) {
-            coord[a] = rem % 24;
-            rem = Math.floor(rem / 24);
+      for (const groups of options) {
+        // Nested loops over the faces in the order the parts name them; the innermost entry is the full sum.
+        const [g0, g1, g2] = groups;
+        const s0 = 24 ** (D - 1 - g0.axis), s1 = 24 ** (D - 1 - g1.axis), s2 = g2 ? 24 ** (D - 1 - g2.axis) : 0;
+        for (let x = 0; x < 24; x++) {
+          let v0 = 0;
+          for (const o of g0.offs) v0 += logp[x * 96 + o];
+          for (let y = 0; y < 24; y++) {
+            let v1 = v0;
+            for (const o of g1.offs) v1 += logp[y * 96 + o];
+            if (!g2) {
+              const idx = x * s0 + y * s1;
+              if (v1 > best[idx]) best[idx] = v1;
+              continue;
+            }
+            const base = x * s0 + y * s1, offs = g2.offs;
+            for (let z = 0; z < 24; z++) {
+              let v = v1;
+              for (let t = 0; t < offs.length; t++) v += logp[z * 96 + offs[t]];
+              if (v > best[base + z * s2]) best[base + z * s2] = v;
+            }
           }
-          for (const pt of parts) v += logp[coord[pt.axis] * 96 + pt.cell * 6 + pt.colour];
-          if (v > best[idx]) best[idx] = v;
         }
       }
-      tables.push({ faces, table: best });
-    }
-    const F = FACE_NAMES.indexOf('F');
-    const others = range(6).filter((f) => f !== F);
-    const perms = permutations(5).map((p) => p.map((x) => x + 1));
-    const turnsList = product(range(5).map(() => range(4)));
-    const total = perms.length * turnsList.length;
-    const score = new Float64Array(total);
+      return best;
+    });
+    // Every arrangement (photo 0 is the F face, upright), the best ``top`` kept by (score desc, index asc).
+    const { perms, turnsList, F, others } = q;
+    const T = turnsList.length / 5, total = (perms.length / 5) * T, n = Math.min(top, total);
+    const keepI = new Int32Array(n), keepS = new Float64Array(n);
+    let kept = 0;
     const a = new Int32Array(6);
-    for (let pi = 0; pi < perms.length; pi++)
-      for (let ti = 0; ti < turnsList.length; ti++) {
-        a[F] = 0;
-        others.forEach((f, j) => (a[f] = perms[pi][j] * 4 + turnsList[ti][j]));
-        let s = 0;
-        for (const { faces, table } of tables) {
-          let idx = 0;
-          for (const f of faces) idx = idx * 24 + a[f];
-          s += table[idx];
-        }
-        score[pi * turnsList.length + ti] = s;
-      }
-    const n = Math.min(top, total);
-    const order = range(total).sort((i, j) => score[j] - score[i] || i - j).slice(0, n);
-    return order.map((i) => {
-      const pi = Math.floor(i / turnsList.length), ti = i % turnsList.length;
+    // A table's entry is base (from the photo order) + offset (from the turns): idx = sum over its faces of a[f] * stride.
+    const nt = tables.length, base = new Int32Array(nt);
+    for (let pi = 0, i = 0; pi < perms.length / 5; pi++) {
       a[F] = 0;
-      others.forEach((f, j) => (a[f] = perms[pi][j] * 4 + turnsList[ti][j]));
+      for (let j = 0; j < 5; j++) a[others[j]] = perms[pi * 5 + j] * 4;
+      for (let t = 0; t < nt; t++) {
+        const faces = q.slots[t].faces;
+        let idx = 0;
+        for (let f = 0; f < faces.length; f++) idx = idx * 24 + a[faces[f]];
+        base[t] = idx;
+      }
+      for (let ti = 0; ti < T; ti++, i++) {
+        let s = 0;
+        for (let t = 0; t < nt; t++) s += tables[t][base[t] + q.turnOffset[t * T + ti]];
+        if (kept === n && !(s > keepS[n - 1])) continue;
+        let at = kept < n ? kept++ : n - 1;
+        while (at > 0 && keepS[at - 1] < s) {
+          keepS[at] = keepS[at - 1];
+          keepI[at] = keepI[at - 1];
+          at--;
+        }
+        keepS[at] = s;
+        keepI[at] = i;
+      }
+    }
+    return Array.from(keepI.subarray(0, kept), (i, r) => {
+      const pi = Math.floor(i / T), ti = i % T;
+      a[F] = 0;
+      for (let j = 0; j < 5; j++) a[others[j]] = perms[pi * 5 + j] * 4 + turnsList[ti * 5 + j];
       const facesOf = new Array(6).fill(0), turnOf = new Array(6).fill(0);
       for (let f = 0; f < 6; f++) {
         facesOf[Math.floor(a[f] / 4)] = f;
         turnOf[Math.floor(a[f] / 4)] = a[f] % 4;
       }
-      return [facesOf, turnOf, score[i]];
+      return [facesOf, turnOf, keepS[r]];
     });
   }
 
   /** Six photos in any order and any way up -> the legal cube they show (``colours``: the layout, if chosen). */
   async scan(images: Picture[], quads: P2[][], colours?: ColourLayout | null, progress?: (step: string) => void): Promise<ScanResult> {
+    // One look at each photo first; only an answer that is not legal and clear is read again with every look (the
+    // first look is kept, so that costs no more than reading with every look at once).
+    const quick = await this.scanLooks(images, quads, 1, colours, progress);
+    if (quick.decode.legal && margin(quick.arrangement) >= DOUBT_NATS) return quick;
+    return this.scanLooks(images, quads, LOOKS, colours, progress, ' more closely');
+  }
+
+  private async scanLooks(images: Picture[], quads: P2[][], looks: number, colours?: ColourLayout | null, progress?: (step: string) => void, how = ''): Promise<ScanResult> {
     const readings: FaceReading[] = [];
     for (let i = 0; i < images.length; i++) {
-      progress?.(`Reading photo ${i + 1} of 6`);
-      readings.push(await this.read(images[i], quads[i]));
+      progress?.(`Reading photo ${i + 1} of 6${how}`);
+      readings.push(await this.read(images[i], quads[i], looks));
     }
     progress?.('Fitting the photos together');
     let arrangement: Arrangement, chosen: ColourLayout, alternatives: [ColourLayout, number][];
@@ -331,7 +405,7 @@ export class MalteseVision extends Vision {
 
   /** The face flattened upright, for the page. */
   flatten(img0: Picture, quad0: readonly P2[], size = 384): Picture {
-    const { img, quad } = preparePhoto(img0, quad0, size);
+    const { img, quad } = this.forPicture(img0, quad0, 640, size);
     return warp(img, mul3(faceToPhoto(quad), planeMap(size, 1.15)), size);
   }
 }

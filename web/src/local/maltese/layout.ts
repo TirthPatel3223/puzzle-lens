@@ -68,6 +68,8 @@ export class MalteseLayout {
   readonly solverGear: number[];
   readonly gearSign: number;
   readonly gearOffset: number[];
+  /** The solver's moves (U, U', L, ...) as engine moves: the face (named by solved colour) and its signed quarter turns. */
+  readonly solverMoves: Record<string, { face: string; amount: number }>;
   readonly colourNormals: Vec3[];
   readonly colourActions: number[][];
   readonly colourLayouts: ColourLayout[];
@@ -96,6 +98,7 @@ export class MalteseLayout {
     this.solverGear = s.gear;
     this.gearSign = Number(s.gearSign);
     this.gearOffset = s.gearOffset;
+    this.solverMoves = s.moves;
 
     const faceDir: Record<string, Vec3> = { U: [0, 1, 0], D: [0, -1, 0], F: [0, 0, 1], B: [0, 0, -1], L: [-1, 0, 0], R: [1, 0, 0] };
     this.colourNormals = range(N_COLOURS).map(() => [0, 0, 0] as Vec3);
@@ -129,6 +132,16 @@ export class MalteseLayout {
       gearColour: this.solverGear.map((s) => back[state[96 + s]]),
       gearQuarter: this.solverGear.map((s, i) => mod(this.gearSign * (state[120 + s] - this.gearOffset[i]), 4)),
     };
+  }
+
+  /** A solver word ("U L'3 F2") as engine moves [(face, signed quarter turns)]. */
+  solverWordToEngine(word: string): [string, number][] {
+    return word.split(/\s+/).filter(Boolean).map((token) => {
+      const m = /^([A-Za-z])(\d*)('?)(\d*)$/.exec(token);
+      const move = m && this.solverMoves[m[1].toUpperCase() + m[3]];
+      if (!m || !move) throw new UserError(`cannot read the solver's move '${token}'`);
+      return [move.face, move.amount * Number(m[2] || m[4] || 1)];
+    });
   }
 }
 

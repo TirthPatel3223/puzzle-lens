@@ -68,14 +68,19 @@ export class SolveScreen implements Screen {
     const ses = this.app.ses;
     try {
       const t0 = performance.now();
-      // The solver loads on first use: say how long it has been at it.
-      const ticker = setInterval(() => this.say(`<span class="spinner"></span> Searching for a solution (the first time loads the solver)… ${Math.round((performance.now() - t0) / 1000)} s`), 1000);
+      // The solver runs in this browser and loads on first use: say what it is at and how long it has been at it.
+      let step = 'Searching for a solution';
+      const onStep = (e: Event) => (step = String((e as CustomEvent).detail));
+      const show = () => this.say(`<span class="spinner"></span> ${escapeHtml(step)}… ${Math.round((performance.now() - t0) / 1000)} s`);
+      const ticker = setInterval(show, 1000);
+      document.addEventListener('scan-progress', onStep);
       this.say('<span class="spinner"></span> Searching for a solution…');
       let sol: Solution;
       try {
         sol = await ses.driver.solve(ses.decoded!);
       } finally {
         clearInterval(ticker);
+        document.removeEventListener('scan-progress', onStep);
       }
       if (!this.alive || this.app.ses !== ses) return;
       if (!sol.solved) this.app.toast('Careful: the solution does not solve the 3D model. Please report this scan.', 'error', 12000);

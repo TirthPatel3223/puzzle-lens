@@ -433,11 +433,7 @@ export class PhotosScreen implements Screen {
             this.hold.reset();
             this.lastCheck = null;
             previous = null;
-            this.liveNote = outdated
-              ? 'The live check needs the updated server: restart python -m scanner serve'
-              : status === 0 || status === 502 || status === 504
-                ? 'Cannot reach the scanner server: retrying…'
-                : `The live check failed: ${err instanceof Error ? err.message : String(err)}`;
+            this.liveNote = `The live check failed: ${err instanceof Error ? err.message : String(err)}`;
           }
           await sleep(failures >= 2 || outdated ? 2500 : 200);
         }

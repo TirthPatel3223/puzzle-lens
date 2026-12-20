@@ -18,5 +18,6 @@ data/
 *.heic
 *.HEIC
 
-# ONNX networks for the browser (python tools/export_onnx.py)
+# ONNX networks for the browser (python tools/export_onnx.py) and the solvers (python tools/export_solver.py)
 web/public/models/
+web/public/solver/

@@ -303,6 +303,12 @@ class TangramVision(Vision):
         first = list(readings)
         ans = self._find(readings, [colours or self.layout.colour_layouts[0]])
         returned: dict[int, int] = {}
+        if colours is None and (not ans.decode.legal or ans.margin < DOUBT_NATS):
+            # A cube with other colours than the model's (a DaYan's) reads as unclear here, not because a photo is
+            # turned: when another layout clearly explains the photos, take it without trying turned photos (18 reads).
+            other = self.other_colours(first, ans)
+            if not other.colours.is_default:
+                return TangramScan(other.decode, other.faces, quads, readings, other.margin, returned, other.colours, other.alternatives)
         if not ans.decode.legal or ans.margin < DOUBT_NATS:
             # Maybe the locator took the wrong corner for the turning corner: try each photo turned, keep what helps.
             keep = [ans.colours]

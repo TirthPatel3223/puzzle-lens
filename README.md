@@ -20,15 +20,15 @@
 
 Take six photos of a scrambled puzzle, one per face, in any order and any way up. Puzzle Lens reads every sticker with neural networks trained only on synthetic renders. It works out which photo shows which face and snaps the readings to the most likely *legal* state. You can check the result on an exact 3D model of the puzzle, and a hierarchical subgroup solver then plays a verified solution back in 3D.
 
-Everything runs on your own machine. The browser app (TypeScript + three.js) reads the photos itself (the networks on ONNX Runtime Web, the decoders in TypeScript); a small Python server runs the solvers.
+Everything runs in the browser, on the visitor's own device: the app (TypeScript + three.js) reads the photos (the networks on ONNX Runtime Web, the decoders in TypeScript) and solves the puzzle (the ladder solvers' exact tables and Q-networks, exported from Cube_Solving_Pipeline). The built app is static files: no server.
 
 ## Supported puzzles
 
 | Puzzle | States | Vision | Solver |
 |---|---|---|---|
-| **Maltese Gear Cube** (Meffert's) | ≈ 4.5 × 10⁵⁸ | Trained: **99.5%** of synthetic scans exactly right | Ladder solver: a verified solution in about 10–20 s |
-| **Tangram Cube Extreme** (DaYan) | 4.75 × 10²⁸ | Trained (v1, experimental): about 67% of synthetic scans exactly right; mistakes can be fixed by hand in the app | Ladder solver: about 90 moves in about 5 s |
-| **Curvy Copter Plus** (Meffert's) | jumbles: over 10¹⁰ shapes | Trained (v1, experimental): about 74% of synthetic scans exactly right (81% cube-shaped, 72% jumbled) | Shape walk + ladder: about 80–180 moves in 4–10 s |
+| **Maltese Gear Cube** (Meffert's) | ≈ 4.5 × 10⁵⁸ | Trained: **99.5%** of synthetic scans exactly right | Ladder solver: about 470 quarter turns in about 10–15 s |
+| **Tangram Cube Extreme** (DaYan) | 4.75 × 10²⁸ | Trained (v1, experimental): about 67% of synthetic scans exactly right; mistakes can be fixed by hand in the app | Ladder solver: about 90 moves in about 1–2 s |
+| **Curvy Copter Plus** (Meffert's) | jumbles: over 10¹⁰ shapes | Trained (v1, experimental): about 74% of synthetic scans exactly right (81% cube-shaped, 72% jumbled) | Shape walk + ladder: about 150–230 moves in a few seconds |
 
 The Tangram Cube Extreme changes shape as you turn it, and the Curvy Copter Plus jumbles. The scanner reads both in any shape.
 
@@ -71,7 +71,7 @@ The Tangram Cube Extreme changes shape as you turn it, and the Curvy Copter Plus
 
 ## Quick start
 
-**Prerequisites:** Python 3.10+ and Node.js 20.19+. An NVIDIA GPU with CUDA is recommended; everything also runs on the CPU, with slower solves.
+**Prerequisites:** Node.js 20.19+ to build and run the app. Python 3.10+ only to export the networks and solvers for it (once), and for the tests and tools.
 
 ### 1. Install
 
@@ -86,7 +86,7 @@ pip install pillow-heif            # optional: read iPhone photos (HEIC)
 
 cd web
 npm install
-npm run build                      # the app the server shows
+npm run build                      # the app (static files in web/dist)
 cd ..
 ```
 
@@ -119,32 +119,45 @@ The Curvy Copter Plus's networks (`data/checkpoints/curvy/`) and solver (`data/l
 
 **Option B: build them yourself** with the training pipeline (see [Training](#training)).
 
-### 3. Export the networks for the browser
+### 3. Export the networks and the solvers for the browser
 
-Photos are read in the browser, so the networks are converted to ONNX once (into `web/public/models/`, about 150 MB, not in git), then the app is built with them:
+Photos are read and puzzles solved in the browser, so the networks are converted to ONNX once (into `web/public/models/`, about 150 MB) and the solvers exported (into `web/public/solver/`, about 110 MB with the float32 copies of the Q-networks), neither in git; then the app is built with them:
 
 ```bash
 pip install onnx onnxruntime
 python tools/export_onnx.py        # every puzzle whose checkpoints are in data/checkpoints
+python tools/quantize_onnx.py      # optional: 8-bit readers for computers without WebGPU (calibrated on data/real scans)
+python tools/export_solver.py --pipeline ../Cube_Solving_Pipeline    # the ladders here + the pipeline's Q-networks
 cd web && npm run build && cd ..
 ```
+
+`export_solver.py` reads this repository's ladders (`data/ladders`: each rung's moves and exact tables) and the pipeline's browser networks (`data/qrung/.../onnx`: one Q-and-V network per learned rung; the Curvy Copter Plus's shape network and legality oracle). It checks every rung against the pipeline's own (the networks were trained on them), walks every exact table from sample states, and checks the Curvy oracle against `data/ladders/curvy_plus/facts`.
 
 ### 4. Run
 
 ```bash
-python -m scanner serve --open     # http://127.0.0.1:8000
+cd web && npm run dev              # http://localhost:5173 while developing
+cd web && npm run preview          # the built app (web/dist)
 ```
 
-**What runs where.** Photos, the live webcam check, the scan, the legality check and the 3D model run in the browser, on the visitor's own device (ONNX Runtime Web on WebAssembly, in a worker, with up to 4 threads). Only solving goes to the Python server. The built app (`web/dist`) can be put on any static host: it scans and checks without a server, and says so when a solve is asked for. Host it with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, or the networks run on one thread (several times slower). A scan takes about 20 s (Maltese) to 45 s (Tangram, Curvy) on a laptop CPU; `?ep=webgpu` tries the GPU instead (experimental), `?threads=N` sets the threads.
+`web/dist` is static files: put it on any static host. Serve it with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, or WebAssembly runs on one thread (several times slower). (`python -m scanner serve` also serves it, with those headers.)
 
-The networks load on the first photo (a few seconds) and each solver on its first solve. Add `--warm` to load the solvers at start-up. Choose the puzzle in the drop-down at the top of the side panel (or open `?puzzle=tangram-cube-extreme`).
+**What runs where.** Everything runs in the browser, on the visitor's own device, in a Web Worker: photos, the live webcam check, the scan, the legality check, the 3D model, and solving. The vision networks run on ONNX Runtime Web (on the GPU with WebGPU where the browser has it, otherwise on WebAssembly with up to 4 threads and the 8-bit readers). The solvers run on WebAssembly: each ladder rung is an exact table (a byte per state, by the state's rank) or a Q* search guided by its 8-bit Q-network (`?qnet=fp32` for the float ones). Every solution is replayed on the solver's own tables, on the scanner's model of the puzzle (the Curvy Copter Plus: move by move on its legality oracle) and on the 3D engine before you see it.
+
+A visitor downloads each solver on its first use: about 28 MB for the Maltese Gear Cube (its exact tables are 21 MB), 8 MB for the Curvy Copter Plus, 6 MB for the Tangram Cube Extreme. It starts loading while you check the state.
+
+**How fast.** A scan takes about 1 s after *Read the puzzle* (measured in Chrome on a laptop's integrated GPU: Maltese 1.0 s, Tangram 0.8 s, Curvy 1.4 s; it was 20–46 s). Each photo is read once, with one look, as soon as its face is found, so most of the work is done while the other photos come in. Only when that answer is not legal and clear (a margin under 10 nats) are the photos read again with every look (3 to 5, nudged and averaged), which gives exactly the old answer. On the CPU (`?ep=wasm`, or no WebGPU) the networks take about 4× longer; `?int8=0` uses the float readers there, `?threads=N` sets the threads.
+
+**How fast a solve is** (Chrome, WebAssembly, 4 threads, 8-bit Q-networks): Maltese about 10–15 s, Tangram about 1–2 s, Curvy a second or two (its shape walk is already done when a jumbled scan is checked).
+
+The networks load on the first photo (a few seconds). Choose the puzzle in the drop-down at the top of the side panel (or open `?puzzle=tangram-cube-extreme`).
 
 **What works without the models:**
 
 | Missing | Still works |
 |---|---|
 | Networks | Typing in a known state, the legality check, the 3D model, solving |
-| Solver ladder | Scanning and checking |
+| Solvers (`web/public/solver`) | Scanning and checking (a jumbled Curvy Copter Plus stays unverified: its check is the solver's shape walk) |
 
 ---
 
@@ -272,7 +285,7 @@ A 60° corner turn tilts pieces out of the cube's outline, so the puzzle changes
 | Find the face | `CornerLocator`: heatmaps for the four corners in the face's own order, with the turning corner third, so it also tells which way up the photo is. | `scanner/tangram/vision.py` |
 | Cut | The camera pose comes from the four corners (IPPE). Each of the face's 29 positions is cut out as a square in its own sticker's plane, so a tilted sticker looks like a flat one. | `scanner/<puzzle>/vision.py` |
 | Read | `PositionReader`: a ResNet trunk per crop plus a context network for the lighting. It reads 8 classes per position: six colours, **empty** and **hidden** (a sticker is there but something blocks the view). | `scanner/vision.py` |
-| Fit the photos together | All 720 ways to assign the photos to faces are tried, for the usual colours and then for every other colour layout. Six fit equally well (the puzzle's symmetries), but **only one is reachable** with the core fixed. | `scanner/tangram/vision.py` |
+| Fit the photos together | All 720 ways to assign the photos to faces are tried, for the usual colours and then for every other colour layout. Six fit equally well (the puzzle's symmetries), but **only one is reachable** with the core fixed. If no answer is clear, the other colour layouts are checked first (a DaYan cube is not a wrongly turned photo), and only then each photo turned, in case the locator took the wrong corner. | `scanner/tangram/vision.py` |
 | Decode | Each piece fills one of **45 cells**; a linear assignment places them. An exact reachability test on the move group's stabiliser chain (Schreier–Sims: 0.6 s to build once, 0.65 ms per test) follows. If needed, the cheapest single or double change that makes the state reachable is applied. | `scanner/tangram/decode.py`, `shared/tangram/chain.npz` |
 | Solve | The solver's move tables are stored over this repository's 120 positions (`shared/tangram/solver_tables.json`, checked against the solver when they were exported), so a state goes straight in; every solution is replayed on those tables and on the scanner's model. | `scanner/tangram/__init__.py`, `scanner/ladder.py` |
 
@@ -398,7 +411,7 @@ Evaluation reports are written to `data/reports/`.
 python -m scanner serve [--host 127.0.0.1] [--port 8000] [--warm] [--open]
 ```
 
-The server mounts each puzzle's endpoints under `/api/<puzzle-id>/`, where the puzzle id is `maltese-gear-cube`, `tangram-cube-extreme` or `curvy-copter-plus`. Interactive docs are at `/docs` while the server is running.
+The app does not use this server: it does everything in the browser (`web/src/local/services.ts` answers the same requests in its worker). The server is kept for scripts and the Python tests. It mounts each puzzle's endpoints under `/api/<puzzle-id>/`, where the puzzle id is `maltese-gear-cube`, `tangram-cube-extreme` or `curvy-copter-plus`. Interactive docs are at `/docs` while the server is running.
 
 | Endpoint | Purpose |
 |---|---|
@@ -433,9 +446,11 @@ cd web && npm run dev              # app on http://localhost:5173 with hot reloa
 |---|---|
 | `pytest -m "not solver"` | Decoders, face searches, the API (fast, no ladders needed) |
 | `pytest` | All of the above, plus a solve and verification round trip for each puzzle (needs the ladders) |
-| `cd web && npm run build` | TypeScript, then the app the server shows |
-| `cd web && npm test` | The browser decoders and image maths against the Python ones (fixtures from `tools/make_fixtures.py`) |
+| `cd web && npm run build` | TypeScript, then the app (web/dist) |
+| `cd web && npm test` | The browser decoders and image maths against the Python ones (fixtures from `tools/make_fixtures.py`), and the browser solvers on random scrambles with onnxruntime-node (needs `web/public/solver`; `SOLVER_N=10` for more) |
 | `SCAN_FIXTURES=dir npm test` | Also real scans, photo by photo, against the Python vision (`python tools/make_scan_fixtures.py dir` first; needs `data/real` and the exported networks) |
+| `EVAL=1 SCAN_FIXTURES=dir npx vitest run tests/fast_eval.test.ts` | Every real scan through the app's scan: its time, whether one look was enough, and whether the answer is the Python one's (`READER=.../{puzzle}/reader.int8.onnx` for the 8-bit readers) |
+| `PROFILE=1 SCAN_FIXTURES=dir npx vitest run tests/profile.test.ts` | Where a scan's time goes: network runs by input shape, and the slowest functions |
 
 Set `CUBE_SCANNER_DATA` to keep checkpoints and ladders outside the repository (default: `data/`).
 
@@ -459,6 +474,9 @@ web/                      Vite + TypeScript + three.js: one app
   src/photos.ts, check.ts, solve.ts, view3d.ts    the three steps and the 3D model, shared by every puzzle
   src/puzzles/            one driver per puzzle: photo guidance, reading a scan, decoding, solving, moves in words
   src/vendor/             the 3D simulator's puzzle engines (state and moves)
+  src/local/              everything the app computes, in a Web Worker: the networks, decoders and scans, and
+    solver/               the solvers: the ladder (exact tables, Q* search), the Curvy legality oracle and shape walk
+tools/                    export_onnx.py, quantize_onnx.py, export_solver.py (the browser's networks and solvers)
 shared/                   sticker layouts, solver tables and baked 3D meshes, read by both sides
 tests/                    pytest
 data/                     not in git: checkpoints and ladders

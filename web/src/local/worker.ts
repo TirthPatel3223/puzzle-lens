@@ -1,10 +1,15 @@
 /**
  * The in-browser scanner, in a Web Worker so the page stays responsive: photos decoded to RGB pixels, the networks on
- * ONNX Runtime Web (WebAssembly, threads when the page is cross-origin isolated; WebGPU when asked with ?ep=webgpu),
+ * ONNX Runtime Web (WebGPU where the browser has it; otherwise WebAssembly, threads when the page is cross-origin
+ * isolated, with the 8-bit reader; ?ep=wasm for WebAssembly anyway),
  * the decoders, and each puzzle's scan. Pictures for the page (previews, flattened faces) go back as raw pixels and
  * the page encodes them. Everything runs on the visitor's own device.
  *
- * Messages in:  { id, op: 'init', base, search } | { id, op, puzzle, ... }   (ops: load, locate, check, scan, post)
+ * The solvers run here too (./solver: the ladders' exact tables and their learned rungs' networks, on WebAssembly with
+ * their 8-bit weights unless ?qnet=fp32), so the app needs no server at all.
+ *
+ * Messages in:  { id, op: 'init', base, search } | { id, op, puzzle, ... }   (ops: load, locate, check, scan, post,
+ *               solver-status, solver-load)
  * Messages out: { id, ok: true, result, pictures } | { id, ok: false, message, status } | { progress }
  */
 import * as ort from 'onnxruntime-web/webgpu';
@@ -13,6 +18,8 @@ import { setHighsLocator } from './curvy/decode';
 import type { P2, Picture } from './cv';
 import { resizeArea } from './cv';
 import { type PuzzleService, type Shot, curvyService, malteseService, tangramService } from './services';
+import type { SolverEnv } from './solver';
+import type { QvNet } from './solver/qsearch';
 import { UserError } from './util';
 import type { Network, NetworkLoader } from './vision';
 
@@ -34,33 +41,125 @@ function configure(b: string, search: string): void {
   setHighsLocator(() => new URL(highsWasm, base).href);
 }
 
-async function session(url: string): Promise<ort.InferenceSession> {
-  // WebAssembly unless asked: WebGPU is much faster where it works, but it has not been tried on enough machines yet.
-  const tries: ort.InferenceSession.ExecutionProviderConfig[][] = params.get('ep') === 'webgpu' && 'gpu' in navigator ? [['webgpu'], ['wasm']] : [['wasm']];
-  let last: unknown;
-  for (const eps of tries) {
-    try {
-      const s = await ort.InferenceSession.create(url, { executionProviders: eps, graphOptimizationLevel: 'all' });
-      backend = eps[0] === 'webgpu' ? 'WebGPU' : `WebAssembly${(ort.env.wasm.numThreads ?? 1) > 1 ? `, ${ort.env.wasm.numThreads} threads` : ''}`;
-      return s;
-    } catch (err) {
-      last = err;
-    }
+const wasmName = () => `WebAssembly${(ort.env.wasm.numThreads ?? 1) > 1 ? `, ${ort.env.wasm.numThreads} threads` : ''}`;
+
+/** WebGPU where the browser has a GPU adapter (unless ?ep=wasm): several times faster than WebAssembly, with the
+ * same answers (float32 on both; checked to ~1e-7). */
+let gpuUsable: Promise<boolean> | null = null;
+const gpu = () => (gpuUsable ??= (async () => {
+  if (params.get('ep') === 'wasm' || !('gpu' in navigator)) return false;
+  try {
+    return !!(await (navigator as any).gpu.requestAdapter({ powerPreference: 'high-performance' }));
+  } catch {
+    return false;
   }
-  throw new UserError(`The networks could not be loaded (${url}): ${last}. Export them with  python tools/export_onnx.py  (see the README).`, 503);
+})());
+
+const exists = (url: string) => fetch(url, { method: 'HEAD' }).then((r) => r.ok && !(r.headers.get('content-type') ?? '').includes('text/html')).catch(() => false);
+
+/** A network's session on WebAssembly: the reader as its 8-bit version (tools/quantize_onnx.py) where there is one,
+ * about twice as fast there (not with ?int8=0). */
+async function wasmSession(puzzle: string, name: string): Promise<ort.InferenceSession> {
+  const plain = new URL(`models/${puzzle}/${name}.onnx`, base).href, int8 = new URL(`models/${puzzle}/${name}.int8.onnx`, base).href;
+  const url = name === 'reader' && params.get('int8') !== '0' && (await exists(int8)) ? int8 : plain;
+  try {
+    return await ort.InferenceSession.create(url, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+  } catch (err) {
+    throw new UserError(`The networks could not be loaded (${url}): ${err}. Export them with  python tools/export_onnx.py  (see the README).`, 503);
+  }
 }
 
-const loader: NetworkLoader = async (puzzle, name) => {
-  const s = await session(new URL(`models/${puzzle}/${name}.onnx`, base).href);
+/** Probabilities and heatmaps must be finite numbers (a GPU driver that miscomputes is not trusted). */
+const sane = (out: Record<string, ort.Tensor>) => Object.values(out).every((t) => (t.data as Float32Array).every(Number.isFinite));
+
+/** The networks are made and run one at a time: requests come in together (photos are located as they arrive), and
+ * on WebGPU two runs at once on a session never finish. One device does one thing at a time anyway. */
+let queue: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(job: () => Promise<T>): Promise<T> {
+  const next = queue.then(job, job);
+  queue = next.catch(() => undefined);
+  return next;
+}
+
+const loader: NetworkLoader = (puzzle, name) => oneAtATime(() => makeNetwork(puzzle, name));
+
+async function makeNetwork(puzzle: string, name: 'locator' | 'reader'): Promise<Network> {
+  let s: ort.InferenceSession | null = null, onGpu = false;
+  if (await gpu()) {
+    try {
+      s = await ort.InferenceSession.create(new URL(`models/${puzzle}/${name}.onnx`, base).href, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' });
+      onGpu = true;
+    } catch (err) {
+      console.warn(`WebGPU could not run the ${puzzle} ${name}; using WebAssembly`, err);
+    }
+  }
+  s ??= await wasmSession(puzzle, name);
+  backend = onGpu ? 'WebGPU' : wasmName();
   const net: Network = {
-    async run(feeds) {
+    run: (feeds) => oneAtATime(async () => {
       const inputs: Record<string, ort.Tensor> = {};
       for (const [k, v] of Object.entries(feeds)) inputs[k] = new ort.Tensor('uint8', v.data, v.dims as number[]);
-      const out = await s.run(inputs);
+      let out: Record<string, ort.Tensor> | null = null;
+      try {
+        out = await s!.run(inputs);
+        if (onGpu && !sane(out)) throw new Error('not finite');
+      } catch (err) {
+        if (!onGpu) throw err;
+        // The GPU failed (lost device, out of memory, a bad driver): this network goes on on WebAssembly.
+        console.warn(`WebGPU failed on the ${puzzle} ${name}; using WebAssembly`, err);
+        onGpu = false;
+        s = await wasmSession(puzzle, name);
+        backend = wasmName();
+        out = await s.run(inputs);
+      }
       return Object.fromEntries(Object.entries(out).map(([k, t]) => [k, { data: (t.data as Float32Array).slice(), dims: t.dims }]));
-    },
+    }),
   };
   return net;
+}
+
+// ------------------------------------------------------------------------------------------ the solvers
+
+/** Rows per network call: the input layer gathers one 512-vector per slot before summing, and the runtime keeps memory
+ * for its largest call (2,048 rows of 68 pieces: ~285 MB), so large beams go in chunks. */
+const NET_CHUNK = 2048;
+
+async function file(puzzle: string, name: string): Promise<Response> {
+  const r = await fetch(new URL(`solver/${puzzle}/${name}`, base));
+  if (!r.ok || (r.headers.get('content-type') ?? '').includes('text/html')) throw new UserError(`solver/${puzzle}/${name} is missing`, 503);
+  return r;
+}
+
+/** A learned rung's network on WebAssembly (the 8-bit one unless ?qnet=fp32), run through the same queue as the
+ * vision networks: one run at a time. */
+async function qvNet(puzzle: string, files: { fp32: string; int8: string }): Promise<QvNet> {
+  const name = params.get('qnet') === 'fp32' ? files.fp32 : files.int8;
+  const url = new URL(`solver/${puzzle}/${name}`, base).href;
+  const s = await oneAtATime(() => ort.InferenceSession.create(url, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' })).catch((err) => {
+    throw new UserError(`The solver's network could not be loaded (${url}): ${err}. Export it with  python tools/export_solver.py  (see the README).`, 503);
+  });
+  return {
+    async run(x, n, S) {
+      let out: Float32Array | null = null, cols = 0;
+      for (let r0 = 0; r0 < n; r0 += NET_CHUNK) {
+        const m = Math.min(NET_CHUNK, n - r0);
+        const r = await oneAtATime(async () => (await s.run({ states: new ort.Tensor('int32', x.slice(r0 * S, (r0 + m) * S), [m, S]) })).qv.data as Float32Array);
+        if (!out) {
+          cols = r.length / m;
+          out = new Float32Array(n * cols);
+        }
+        out.set(r, r0 * cols);
+      }
+      return out ?? new Float32Array(0);
+    },
+  };
+}
+
+const solverEnv: SolverEnv = {
+  json: async (puzzle, name) => (await file(puzzle, name)).json(),
+  bin: async (puzzle, name) => (await file(puzzle, name)).arrayBuffer(),
+  net: qvNet,
+  progress: (step) => postMessage({ progress: step }),
 };
 
 // ------------------------------------------------------------------------------------------ photos
@@ -111,15 +210,9 @@ function service(id: string): PuzzleService {
   let s = services.get(id);
   if (!s) {
     s =
-      id === 'maltese-gear-cube' ? malteseService(loader)
-      : id === 'tangram-cube-extreme' ? tangramService(loader)
-      : curvyService(loader, async (poses) => {
-        // The shape walk of a jumbled state needs the server's solver; without it the state stays unverified.
-        const h = await fetch(new URL('api/health', base), { signal: AbortSignal.timeout(2500) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-        if (h?.puzzles?.[id]?.solver?.state !== 'ready') return null;
-        const r = await fetch(new URL(`api/${id}/check`, base), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ poses }) });
-        return r.ok ? r.json() : null;
-      });
+      id === 'maltese-gear-cube' ? malteseService(loader, solverEnv)
+      : id === 'tangram-cube-extreme' ? tangramService(loader, solverEnv)
+      : curvyService(loader, solverEnv);
     services.set(id, s);
   }
   return s;
@@ -148,9 +241,12 @@ async function handle(msg: any, pictures: Pictures): Promise<unknown> {
     case 'locate': {
       const img = await photo(msg.photoId, msg.blob);
       const { quad, confidence } = await s().locate(img);
+      const where = fractions(quad, img);
+      // Read the photo now, as the scan will (the page sends these fractions back), while the next ones come in.
+      s().warm(img, where.map(([x, y]) => [x * img.width, y * img.height] as P2)).catch(() => undefined);
       const f = Math.min(1, 520 / Math.max(img.width, img.height));
       const preview = f < 1 ? resizeArea(img, Math.round(img.width * f), Math.round(img.height * f)) : { ...img, data: img.data.slice() };
-      return { width: img.width, height: img.height, quad: fractions(quad, img), confidence: Math.round(confidence * 1e4) / 1e4, preview: pictures.token(preview), backend };
+      return { width: img.width, height: img.height, quad: where, confidence: Math.round(confidence * 1e4) / 1e4, preview: pictures.token(preview), backend };
     }
     case 'check': {
       const img = await photo(null, msg.blob);
@@ -174,6 +270,11 @@ async function handle(msg: any, pictures: Pictures): Promise<unknown> {
     }
     case 'post':
       return s().post(msg.path, msg.body);
+    case 'solver-status':
+      return Object.fromEntries((msg.puzzles as string[]).map((id) => [id, service(id).solverStatus()]));
+    case 'solver-load':
+      await s().loadSolver();
+      return s().solverStatus();
     case 'forget':
       photos.delete(msg.photoId);
       return null;

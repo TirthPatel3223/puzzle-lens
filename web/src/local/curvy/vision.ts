@@ -8,14 +8,16 @@
 import { type ColourLayout, PRIOR } from '../colours';
 import { type P2, type P3, type Picture, apply3, facePose, inv3, planeHomography, quadSide, warp } from '../cv';
 import { argsortDesc, mod, permutations, product, range } from '../util';
-import { EMPTY, FaceGeometry, type NetworkLoader, Vision, assemble, evidence, meanLooks, preparePhoto, writeContext } from '../vision';
-import { type CurvyDecode, decodeLogp, program } from './decode';
+import { EMPTY, FaceGeometry, type NetworkLoader, Vision, assemble, evidence, writeContext } from '../vision';
+import { type CurvyDecode, decodeLogp, program, warmSolver } from './decode';
 import { type CurvyLayout, loadLayout } from './layout';
 
 export const FACE_KEYPOINTS: P3[] = [[0, 1, 0], [1, 0, 0], [0, -1, 0], [-1, 0, 0]];
 export const CROP = 64, CONTEXT = 128, CONTEXT_HALF = 1.7;
 export const DOUBT_NATS = 10.0;
 const CANDIDATES = 6, FACE_PX = 460, ALTERNATIVES = 3;
+/** Looks per photo when one is not enough (a scan reads one look first). */
+export const LOOKS = 3;
 const PERMS = permutations(6);                 // photo i shows face PERMS[k][i]
 const K = 7;
 
@@ -132,6 +134,10 @@ export class CurvyVision extends Vision {
     this.edge = { group: vs.map((v) => prog.varGroup[v]), pos: vs.map((v) => prog.varPos[v]), col: vs.map((v) => prog.varCol[v]) };
   }
 
+  load(): Promise<unknown> {
+    return Promise.all([super.load(), warmSolver()]);
+  }
+
   static async create(loader: NetworkLoader): Promise<CurvyVision> {
     const lay = await loadLayout();
     return new CurvyVision(loader, lay, faceGeometry(lay));
@@ -160,10 +166,8 @@ export class CurvyVision extends Vision {
   };
 
   /** (160, 8) probabilities for the face whose midpoints are ``points`` (in the frame's order). */
-  async read(img: Picture, points: readonly P2[], looks = 3): Promise<Float64Array> {
-    const net = await this.reader();
-    const b = this.batch(img, points, this.geom.n, CROP, CONTEXT, looks, FACE_PX / Math.SQRT2, this.cut);
-    return meanLooks((await net.run({ crops: b.crops, context: b.context })).probs);
+  async read(img: Picture, points: readonly P2[], looks = LOOKS): Promise<Float64Array> {
+    return (await this.readLooks(img, points, this.geom.n, CROP, CONTEXT, looks, FACE_PX / Math.SQRT2, this.cut)).probs;
   }
 
   assemble(evid: Float64Array[], faces: number[], turns: number[]): Float64Array {
@@ -284,7 +288,7 @@ export class CurvyVision extends Vision {
 
   /** The face flattened upright (its frame turned back by ``turn``), and where its 160 positions appear in it. */
   flatten(img0: Picture, points0: readonly P2[], turn = 0, size = 448, half = 1.6): [Picture, P2[]] {
-    const { img, quad: points } = preparePhoto(img0, points0, FACE_PX / Math.SQRT2);
+    const { img, quad: points } = this.forPicture(img0, points0, FACE_PX / Math.SQRT2, FACE_PX / Math.SQRT2);
     const upright = range(4).map((i) => points[mod(i - turn, 4)]);
     const hom = planeHomography(FACE_KEYPOINTS, upright, size, half);
     const hi = inv3(hom);

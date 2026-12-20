@@ -10,7 +10,7 @@ import { type ColourLayout, PRIOR } from '../colours';
 import { type P2, type P3, type Picture, apply3, facePose, inv3, planeHomography, warp } from '../cv';
 import { assignMax } from '../hungarian';
 import { argsortDesc, permutations, range } from '../util';
-import { EMPTY, FaceGeometry, type NetworkLoader, Vision, assemble, evidence, meanLooks, preparePhoto, writeContext } from '../vision';
+import { EMPTY, FaceGeometry, type NetworkLoader, Vision, assemble, evidence, writeContext } from '../vision';
 import { type TangramDecode, assignLogp, decodeLogp, reachable, tables } from './decode';
 import { N_COLOURS, type TangramLayout, loadLayout } from './layout';
 
@@ -18,6 +18,8 @@ export const FACE_CORNERS: P3[] = [[-1, 1, 0], [1, 1, 0], [1, -1, 0], [-1, -1, 0
 export const CROP = 72, CONTEXT = 128, CONTEXT_HALF = 1.5;
 export const DOUBT_NATS = 10.0;
 const CANDIDATES = 36, FACE_PX = 520, ALTERNATIVES = 3;
+/** Looks per photo when one is not enough (see ``scan``). */
+const LOOKS = 3;
 const PERMS = permutations(6);              // PERMS[k][f]: the photo shown as face f
 const P = PERMS.length;
 const NONE = -1e6;
@@ -287,13 +289,27 @@ export class TangramVision extends Vision {
   };
 
   /** (29, 8) probabilities for the face inside ``quad`` (face order). */
-  async read(img: Picture, quad: readonly P2[], looks = 3): Promise<Float64Array> {
-    const net = await this.reader();
-    const b = this.batch(img, quad, this.geom.n, CROP, CONTEXT, looks, FACE_PX, this.cut);
-    return meanLooks((await net.run({ crops: b.crops, context: b.context })).probs);
+  async read(img: Picture, quad: readonly P2[], looks = LOOKS): Promise<Float64Array> {
+    return (await this.readLooks(img, quad, this.geom.n, CROP, CONTEXT, looks, FACE_PX, this.cut)).probs;
   }
 
+  /** The last few answers of ``find`` (a scan asks the same question more than once: every colour layout on the
+   * photos as first read, and searching all 120 layouts is not cheap on an unclear scan). */
+  private readonly found: { readings: Float64Array[]; layouts: ColourLayout[]; candidates: number; ans: FaceAnswer }[] = [];
+
   private find(readings: Float64Array[], layouts: ColourLayout[], candidates = CANDIDATES): FaceAnswer {
+    const same = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+    let hit = this.found.find((f) => f.candidates === candidates && same(f.readings, readings) && same(f.layouts, layouts));
+    if (!hit) {
+      hit = { readings: readings.slice(), layouts: layouts.slice(), candidates, ans: this.search1(readings, layouts, candidates) };
+      this.found.unshift(hit);
+      this.found.length = Math.min(this.found.length, 4);
+    }
+    // a copy: callers adjust the margin and the alternatives
+    return { ...hit.ans, alternatives: hit.ans.alternatives.slice() };
+  }
+
+  private search1(readings: Float64Array[], layouts: ColourLayout[], candidates: number): FaceAnswer {
     const lay = this.layout;
     const prior = layouts.map((c) => (layouts.length === 1 ? 0 : PRIOR[c.kind]));
     const evid = readings.map(evidence);
@@ -361,24 +377,39 @@ export class TangramVision extends Vision {
   }
 
   async scan(images: Picture[], quads0: P2[][], colours?: ColourLayout | null, progress?: (s: string) => void): Promise<TangramScan> {
+    // One look at each photo first; only an answer that is not legal and clear is read again with every look and the
+    // photos tried turned (the first look is kept, so that costs no more than reading with every look at once).
+    const quick = await this.scanLooks(images, quads0, 1, false, colours, progress);
+    if (quick.decode.legal && quick.margin >= DOUBT_NATS) return quick;
+    return this.scanLooks(images, quads0, LOOKS, true, colours, progress, ' more closely');
+  }
+
+  private async scanLooks(images: Picture[], quads0: P2[][], looks: number, retry: boolean, colours?: ColourLayout | null, progress?: (s: string) => void, how = ''): Promise<TangramScan> {
     let quads = quads0.map((q) => q.map((p) => [p[0], p[1]] as P2));
     const firstQuads = quads.map((q) => q.slice());
     let readings: Float64Array[] = [];
     for (let i = 0; i < images.length; i++) {
-      progress?.(`Reading photo ${i + 1} of 6`);
-      readings.push(await this.read(images[i], quads[i]));
+      progress?.(`Reading photo ${i + 1} of 6${how}`);
+      readings.push(await this.read(images[i], quads[i], looks));
     }
     const first = readings.slice();
     progress?.('Fitting the photos together');
     let ans = this.find(readings, [colours ?? this.layout.colourLayouts[0]]);
     let returned = new Map<number, number>();
-    if (!ans.decode.legal || ans.margin < DOUBT_NATS) {
+    if (!colours && (!ans.decode.legal || ans.margin < DOUBT_NATS)) {
+      // A cube with other colours than the model's (a DaYan's) reads as unclear here, not because a photo is turned:
+      // when another layout clearly explains the photos, take it without trying turned photos (18 reads).
+      progress?.('Checking other colour layouts');
+      const other = this.otherColours(first, ans);
+      if (!other.colours.isDefault) return { decode: other.decode, faces: other.faces, quads, readings, margin: other.margin, returned, colours: other.colours, alternatives: other.alternatives };
+    }
+    if (retry && (!ans.decode.legal || ans.margin < DOUBT_NATS)) {
       const keep = [ans.colours];
       for (let i = 0; i < 6; i++) {
         for (const k of [1, 3, 2]) {
           progress?.(`Trying photo ${i + 1} turned`);
           const q = range(4).map((j) => quads[i][(j + k) % 4]);
-          const trial = [...readings.slice(0, i), await this.read(images[i], q), ...readings.slice(i + 1)];
+          const trial = [...readings.slice(0, i), await this.read(images[i], q, looks), ...readings.slice(i + 1)];
           const a2 = this.find(trial, keep);
           const d = ans.decode, d2 = a2.decode;
           if ((d2.legal && !d.legal) || (d2.legal === d.legal && d2.loglik > d.loglik + 5)) {
@@ -412,7 +443,7 @@ export class TangramVision extends Vision {
 
   /** The face flattened (turning corner at the bottom-right) and where its 29 positions appear in it. */
   flatten(img0: Picture, quad0: readonly P2[], size = 448, half = 1.5): [Picture, P2[]] {
-    const { img, quad } = preparePhoto(img0, quad0, size);
+    const { img, quad } = this.forPicture(img0, quad0, FACE_PX, size);
     const hom = planeHomography(FACE_CORNERS, quad, size, half);
     const hi = inv3(hom);
     const pts = facePose(FACE_CORNERS, quad, img.width, img.height).project(this.geom.centre).map(([x, y]) => apply3(hi, x, y));

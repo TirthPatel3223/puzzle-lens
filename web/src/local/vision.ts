@@ -245,21 +245,88 @@ export abstract class Vision {
     return { quad, confidence };
   }
 
-  /** The reader's inputs for ``looks`` cut-outs (the first exact, the rest with the keypoints nudged). ``cut`` writes
-   * one look's crops and context. */
+  /** The reader's inputs for looks ``from`` to ``looks`` - 1 (look 0 exact, the rest with the keypoints nudged; the
+   * nudges do not depend on ``from``). ``cut`` writes one look's crops and context. */
   batch(img0: Picture, quad0: readonly P2[], n: number, crop: number, ctx: number, looks: number, facePx: number,
-    cut: (img: Picture, quad: P2[], crops: Uint8Array, cOff: number, context: Uint8Array, xOff: number) => void, jitter = 0.006): Batch {
-    const { img, quad } = preparePhoto(img0, quad0, facePx);
+    cut: (img: Picture, quad: P2[], crops: Uint8Array, cOff: number, context: Uint8Array, xOff: number) => void, jitter = 0.006, from = 0): Batch {
+    const { img, quad } = this.prepared(img0, quad0, facePx);
     const rng = new Rng(12345);
     const side = quadSide(quad);
-    const L = Math.max(1, looks);
+    const L = Math.max(1, looks) - from;
     const crops = new Uint8Array(L * n * 3 * crop * crop), context = new Uint8Array(L * 3 * ctx * ctx);
-    for (let i = 0; i < L; i++) {
+    for (let i = 0; i < from + L; i++) {
       const q: P2[] = i === 0 ? quad : quad.map((p) => [p[0] + rng.normal(jitter * side), p[1] + rng.normal(jitter * side)]);
-      cut(img, q, crops, i * n * 3 * crop * crop, context, i * 3 * ctx * ctx);
+      if (i >= from) cut(img, q, crops, (i - from) * n * 3 * crop * crop, context, (i - from) * 3 * ctx * ctx);
     }
     return { crops: { data: crops, dims: [L, n, 3, crop, crop] }, context: { data: context, dims: [L, 3, ctx, ctx] } };
   }
+
+  /** Each photo shrunk for reading (preparePhoto), kept: a scan reads a photo several times, and shrinking a whole
+   * photo is not free. */
+  private readonly shrunk = new WeakMap<Picture, { f: number; small: Picture }>();
+  protected prepared(img: Picture, quad: readonly P2[], facePx: number): { img: Picture; quad: P2[] } {
+    const side = quadSide(quad);
+    if (side <= facePx * 1.25) return preparePhoto(img, quad, facePx);
+    const f = facePx / side;
+    let hit = this.shrunk.get(img);
+    // the same scale up to rounding (the same quad listed from another corner)
+    if (!hit || Math.abs(hit.f - f) > 1e-12 * f) this.shrunk.set(img, (hit = { f, small: preparePhoto(img, quad, facePx).img }));
+    return { img: hit.small, quad: quad.map((p) => [p[0] * hit!.f, p[1] * hit!.f]) };
+  }
+
+  /** The photo shrunk for a flattened picture of the face (``facePx`` across), from the one shrunk for reading
+   * (``readPx``) when that is at hand: for the page only, so shrinking twice is fine. */
+  protected forPicture(img: Picture, quad: readonly P2[], readPx: number, facePx: number): { img: Picture; quad: P2[] } {
+    const r = this.prepared(img, quad, readPx);
+    return preparePhoto(r.img, r.quad, facePx);
+  }
+
+  /** Each photo's reader outputs, per quad and per look, so reading it again with more looks runs only the new ones;
+   * and the reads still running (one read ahead of the scan is waited for, not repeated). */
+  private readonly looksSeen = new WeakMap<Picture, Map<string, Record<string, Float32Array>[]>>();
+  private readonly running = new WeakMap<Picture, Map<string, Promise<unknown>>>();
+
+  /** The reader's outputs averaged over the first ``looks`` looks at the face inside ``quad`` (see ``batch``); looks
+   * already run on the same photo and quad are not run again, so a one-look read followed by a full one costs no
+   * more than the full one. */
+  async readLooks(img: Picture, quad: readonly P2[], n: number, crop: number, ctx: number, looks: number, facePx: number,
+    cut: (img: Picture, quad: P2[], crops: Uint8Array, cOff: number, context: Uint8Array, xOff: number) => void): Promise<Record<string, Float64Array>> {
+    const L = Math.max(1, looks);
+    const key = `${quad.flat().join(',')}|${facePx}`;
+    let seen = this.looksSeen.get(img), running = this.running.get(img);
+    if (!seen) this.looksSeen.set(img, (seen = new Map()));
+    if (!running) this.running.set(img, (running = new Map()));
+    for (let r = running.get(key); r; r = running.get(key)) await r.catch(() => undefined);
+    const have = seen.get(key) ?? [];
+    if (have.length < L) {
+      const job = (async () => {
+        const b = this.batch(img, quad, n, crop, ctx, L, facePx, cut, 0.006, have.length);
+        const out = await (await this.reader()).run({ crops: b.crops, context: b.context });
+        const fresh = L - have.length;
+        for (let l = 0; l < fresh; l++)
+          have.push(Object.fromEntries(Object.entries(out).map(([k, o]) => {
+            const per = o.data.length / fresh;
+            return [k, o.data.slice(l * per, (l + 1) * per)];
+          })));
+        seen.set(key, have);
+      })();
+      running.set(key, job);
+      try {
+        await job;
+      } finally {
+        running.delete(key);
+      }
+    }
+    return Object.fromEntries(Object.keys(have[0]).map((k) => {
+      const mean = new Float64Array(have[0][k].length);
+      for (let l = 0; l < L; l++) {
+        const d = have[l][k];
+        for (let i = 0; i < mean.length; i++) mean[i] += d[i] / L;
+      }
+      return [k, mean];
+    }));
+  }
+
 }
 
 /** Write a warped context picture (CHW) into ``out``. */

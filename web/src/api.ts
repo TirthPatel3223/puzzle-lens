@@ -1,34 +1,13 @@
 /**
- * What the page asks of the scanner. Photos, live checks, scans and decodes run in this browser, in a Web Worker
- * (web/src/local/worker.ts: the networks on ONNX Runtime Web, the decoders in TypeScript); only solving goes to the
- * Python server (scanner/server.py, endpoints under api/<puzzle id>/), and the page works without it until a solve
- * is asked for.
+ * What the page asks of the scanner. Everything runs in this browser, in a Web Worker (web/src/local/worker.ts):
+ * photos, live checks, scans and decodes (the networks on ONNX Runtime Web, the decoders in TypeScript) and solving
+ * (the ladder solvers on their exported tables and networks). There is no server: the built app is static files.
  */
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
   }
 }
-
-const NO_SERVER = 'Solving needs the Puzzle Lens server, and it is not answering. Start it in the Cube_Scanner folder with:  python -m scanner serve  (scanning and checking work without it).';
-
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`api/${path}`, init);
-  } catch {
-    throw new ApiError(NO_SERVER, 0);
-  }
-  if (res.status === 502 || res.status === 504 || res.status === 404) throw new ApiError(NO_SERVER, res.status);
-  const body = await res.json().catch(() => null);
-  if (!res.ok) {
-    const d = body?.detail;
-    throw new ApiError(typeof d === 'string' ? d : Array.isArray(d) ? d.map((x) => x.msg ?? JSON.stringify(x)).join('; ') : `The server answered ${res.status}.`, res.status);
-  }
-  return body as T;
-}
-
-const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 // ------------------------------------------------------------------------------------------ the worker
 
@@ -117,29 +96,23 @@ export interface PuzzleHealth {
 
 export interface Health {
   readonly version: string;
-  /** Is the solving server answering? */
-  readonly server: boolean;
   readonly puzzles: Readonly<Record<string, PuzzleHealth>>;
 }
 
 const vision = { loaded: new Set<string>(), backend: null as string | null, error: null as string | null };
+const PUZZLES = ['maltese-gear-cube', 'tangram-cube-extreme', 'curvy-copter-plus'];
 
-/** The browser's vision and the server's solvers (the server may be absent). */
+/** The browser's vision and solvers. */
 export async function health(): Promise<Health> {
-  let server: { version: string; puzzles: Record<string, { solver: PuzzleHealth['solver'] }> } | null = null;
-  try {
-    server = await call('health', { signal: AbortSignal.timeout(2500) });
-  } catch {
-    server = null;
-  }
+  const solvers = await ask<Record<string, PuzzleHealth['solver']>>('solver-status', { puzzles: PUZZLES });
   const puzzles: Record<string, PuzzleHealth> = {};
-  for (const id of ['maltese-gear-cube', 'tangram-cube-extreme', 'curvy-copter-plus']) {
+  for (const id of PUZZLES) {
     puzzles[id] = {
-      solver: server?.puzzles?.[id]?.solver ?? { state: 'missing', detail: 'No solving server' },
+      solver: solvers[id],
       vision: { locator: true, reader: true, loaded: vision.loaded.has(id), device: vision.backend, error: vision.error },
     };
   }
-  return { version: server?.version ?? 'browser', server: !!server, puzzles };
+  return { version: 'browser', puzzles };
 }
 
 export interface Located {
@@ -178,8 +151,10 @@ export function puzzleApi(id: string) {
       if (photos.length !== 6) return Promise.reject(new ApiError(`A scan is six photos, one of each face; got ${photos.length}.`, 422));
       return ask('scan', { puzzle: id, colours: colours ?? null, photos: photos.map((p) => ({ photoId: photoId(p.blob), blob: p.blob, name: p.name, quad: p.quad ?? null })) });
     },
-    /** POST a JSON body to one of the puzzle's endpoints: solve goes to the server, the rest is answered here. */
-    post: <T>(path: string, body: unknown): Promise<T> => (path === 'solve' ? call<T>(`${id}/${path}`, json(body)) : ask<T>('post', { puzzle: id, path, body })),
+    /** Load the solver's tables ahead of the first solve. */
+    loadSolver: () => ask<PuzzleHealth['solver']>('solver-load', { puzzle: id }),
+    /** One of the puzzle's endpoints (decode, solve, and its own extras), answered in the worker. */
+    post: <T>(path: string, body: unknown): Promise<T> => ask<T>('post', { puzzle: id, path, body }),
   };
 }
 

@@ -277,7 +277,7 @@ export class App {
     return this.health?.puzzles[this.driver.id] ?? null;
   }
 
-  /** A line at the bottom of the panel: the networks run in this browser; solving needs the server. */
+  /** A line at the bottom of the panel: the networks and the solver run in this browser; how far they have loaded. */
   serverLine(): HTMLElement {
     const p = h('p', 'about server-line');
     const ph = this.puzzleHealth();
@@ -285,9 +285,10 @@ export class App {
     else {
       const v = ph.vision;
       const vision = v.error ? 'the networks failed to load' : v.loaded ? `photos are read in this browser (${v.device ?? 'ready'})` : 'the networks load in this browser on the first photo';
-      const solver = !this.health!.server
-        ? 'solving needs the Puzzle Lens server (python -m scanner serve), which is not running'
-        : { 'not-loaded': 'solver not loaded yet', loading: 'solver loading', ready: 'solver ready', missing: 'no solver on the server', error: 'the solver failed to load' }[ph.solver.state];
+      const solver = {
+        'not-loaded': 'the solver loads here on the first solve', loading: 'the solver is loading', ready: 'the solver is ready, here too',
+        missing: 'the solver is not exported (python tools/export_solver.py)', error: 'the solver failed to load',
+      }[ph.solver.state];
       p.textContent = `${vision[0].toUpperCase()}${vision.slice(1)}; ${solver}.`;
     }
     return p;

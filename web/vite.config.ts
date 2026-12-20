@@ -19,6 +19,9 @@ function ortRuntime(): Plugin {
         const m = /\/ort\/([^?/]+)/.exec(req.url ?? '');
         if (!m || !ORT_FILES.test(m[1]) || !existsSync(join(ORT_DIST, m[1]))) return next();
         res.setHeader('Content-Type', m[1].endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
+        // The runtime's thread workers load this script: without the isolation headers they never start, and a
+        // session on several threads waits for them for ever.
+        for (const [k, v] of Object.entries(ISOLATED)) res.setHeader(k, v);
         createReadStream(join(ORT_DIST, m[1])).pipe(res);
       });
     },
@@ -34,11 +37,11 @@ function ortRuntime(): Plugin {
 /** Cross-origin isolation lets ONNX Runtime use several threads on the CPU. */
 const ISOLATED = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' };
 
-/** The networks run in the browser; only solving goes to the local Python server (scanner/server.py), proxied in dev. */
+/** Everything runs in the browser (the networks in public/models, the solvers in public/solver): no server, no proxy. */
 export default defineConfig({
   base: './',
   plugins: [ortRuntime()],
-  server: { headers: ISOLATED, proxy: { '/api': { target: process.env.SCANNER_API ?? 'http://127.0.0.1:8000', changeOrigin: true } }, fs: { allow: ['..'] } },
+  server: { headers: ISOLATED, fs: { allow: ['..'] } },
   preview: { headers: ISOLATED },
   optimizeDeps: { exclude: ['onnxruntime-web'] },
   build: { target: 'es2022', sourcemap: true, chunkSizeWarningLimit: 2000 },

@@ -1,14 +1,15 @@
 /**
- * Each puzzle's in-browser endpoints, answering exactly what the Python server's do (scanner/<puzzle>/__init__.py):
- * a live webcam check, a scan of six photos, a decode of a hand-edited state, and the puzzle's own extras. Solving is
- * not here: the solver still runs on the server.
+ * Each puzzle's in-browser endpoints, answering exactly what the Python server's did (scanner/<puzzle>/__init__.py):
+ * a live webcam check, a scan of six photos, a decode of a hand-edited state, the puzzle's own extras, and the solve
+ * (./solver: the ladder solvers on their exported tables and networks). Nothing goes to a server.
  */
 import { type ColourLayout, pageJson, representative } from './colours';
 import type { P2, Picture } from './cv';
 import { decodeJson as curvyJson, decodeExact as curvyExact, type CurvyDecode } from './curvy/decode';
 import { loadLayout as curvyLayout } from './curvy/layout';
-import { CurvyVision, DOUBT_NATS as CURVY_DOUBT, pictureOrder as curvyOrder } from './curvy/vision';
+import { CurvyVision, DOUBT_NATS as CURVY_DOUBT, LOOKS as CURVY_LOOKS, pictureOrder as curvyOrder } from './curvy/vision';
 import { decodeExact as malteseExact, decodeJson as malteseJson } from './maltese/decode';
+import { MissingFiles, NotSolvable, Refused, type SolverEnv, type SolverStatus, curvySolver, malteseSolver, tangramSolver } from './solver';
 import { FACE_NAMES, N_CELLS, N_GEARS, STATE_DIM } from './maltese/layout';
 import { MalteseVision, margin as arrangementMargin, roll, turnFace } from './maltese/vision';
 import { decodeExact as tangramExact, decodeJson as tangramJson } from './tangram/decode';
@@ -19,8 +20,6 @@ import { type NetworkLoader, assemble, evidence, rowArgmax, rowMax } from './vis
 
 export interface Shot { image: Picture; name: string; quad: P2[]; confidence: number }
 export interface Page { dataUrl(img: Picture, quality?: number): string; progress(step: string): void }
-/** Asks the server's solver whether a jumbled Curvy state is reachable (null when there is no solver to ask). */
-export type CurvyCheck = (poses: number[]) => Promise<{ reachable: boolean; twists: boolean } | null>;
 
 export interface PuzzleService {
   /** Load the networks (and anything else the scan needs). */
@@ -28,8 +27,25 @@ export interface PuzzleService {
   locate(img: Picture): Promise<{ quad: P2[]; confidence: number }>;
   live(img: Picture, quad: P2[]): Promise<Record<string, unknown>>;
   scan(shots: Shot[], colours: readonly number[] | null, page: Page): Promise<Record<string, unknown>>;
-  /** decode and the puzzle's extras (from-array, from-moves, from-poses). */
+  /** Read a photo as a scan first will (one look, at ``quad``), so the scan finds the reading done. */
+  warm(img: Picture, quad: P2[]): Promise<unknown>;
+  /** decode, solve and the puzzle's extras (from-array, from-moves, from-poses, check). */
   post(path: string, body: any): Promise<unknown>;
+  solverStatus(): SolverStatus;
+  /** Load the solver's tables (its networks load on the first solve that needs them). */
+  loadSolver(): Promise<unknown>;
+}
+
+/** A solve's failures as the server answered them: unreachable 409, files missing 503, a refused answer 500. */
+async function solving<T>(job: () => Promise<T>): Promise<T> {
+  try {
+    return await job();
+  } catch (err) {
+    if (err instanceof NotSolvable) throw new UserError(`The solver cannot reach this state: ${err.message}`, 409);
+    if (err instanceof MissingFiles) throw new UserError(err.message, 503);
+    if (err instanceof Refused) throw new UserError(`The solver's answer was refused: ${err.message}`, 500);
+    throw err;
+  }
 }
 
 const fractions = (pts: readonly P2[], img: Picture) => pts.map(([x, y]) => [round(x / img.width, 5), round(y / img.height, 5)]);
@@ -55,12 +71,16 @@ function chosenColours(layouts: ColourLayout[], actions: number[][], paint: read
 const HOLD_POSITION: Record<string, string> = { B: 'top', D: 'front', R: 'left', L: 'right', U: 'back', F: 'bottom' };
 const MALTESE_SURE = 0.9;
 
-export function malteseService(loader: NetworkLoader): PuzzleService {
+export function malteseService(loader: NetworkLoader, env: SolverEnv): PuzzleService {
   const v = new MalteseVision(loader);
   const lay = v.layout;
+  const solver = malteseSolver(env, (word) => lay.solverWordToEngine(word));
   return {
     load: () => v.load(),
+    solverStatus: () => solver.status(),
+    loadSolver: () => solving(() => solver.load()),
     locate: (img) => v.locate(img),
+    warm: (img, quad) => v.read(img, quad, 1),
     async live(img, quad) {
       const r = await v.read(img, quad, 1);
       const cellP = rowMax(r.cells, 6), gc = rowMax(r.gearColour, 6), gq = rowMax(r.gearQuarter, 4);
@@ -100,6 +120,10 @@ export function malteseService(loader: NetworkLoader): PuzzleService {
     async post(path, body) {
       if (path === 'decode') return malteseJson(malteseExact({ cells: ints(body, 'cells', N_CELLS, 0, 5), gearColour: ints(body, 'gearColour', N_GEARS, 0, 5), gearQuarter: ints(body, 'gearQuarter', N_GEARS, 0, 3) }, lay));
       if (path === 'from-array') return malteseJson(malteseExact(lay.fromSolver(ints(body, 'state144', STATE_DIM, 0, 255)), lay));
+      if (path === 'solve') {
+        const state = ints(body, 'state144', STATE_DIM, 0, 255);
+        return solving(() => solver.solve(state));
+      }
       throw new UserError(`No such request: ${path}`, 404);
     },
   };
@@ -109,12 +133,16 @@ export function malteseService(loader: NetworkLoader): PuzzleService {
 
 const TANGRAM_SURE = 0.85;
 
-export function tangramService(loader: NetworkLoader): PuzzleService {
+export function tangramService(loader: NetworkLoader, env: SolverEnv): PuzzleService {
   const v = new TangramVision(loader);
   const lay = tangramLayout();
+  const solver = tangramSolver(env, lay, parseWord, formatMove);
   return {
     load: () => v.load(),
+    solverStatus: () => solver.status(),
+    loadSolver: () => solving(() => solver.load()),
     locate: (img) => v.locate(img),
+    warm: (img, quad) => v.read(img, quad, 1),
     async live(img, quad) {
       const probs = await v.read(img, quad, 1);
       const p = rowMax(probs, 8);
@@ -150,6 +178,11 @@ export function tangramService(loader: NetworkLoader): PuzzleService {
         const orient = lay.apply(lay.solvedOrient, text);
         return { orient, observation: lay.observe(orient), moves: parseWord(text).length };
       }
+      if (path === 'solve') {
+        const orient = ints(body, 'orient', lay.nPieces, 0, 1000);
+        if (orient.some((o, i) => !lay.placements[i].has(o))) throw new UserError('Some piece is at an orientation it can never have.');
+        return solving(() => solver.solve(orient));
+      }
       throw new UserError(`No such request: ${path}`, 404);
     },
   };
@@ -160,15 +193,16 @@ export { formatMove };
 
 const CURVY_SURE = 0.85;
 
-export function curvyService(loader: NetworkLoader, serverCheck: CurvyCheck): PuzzleService {
+export function curvyService(loader: NetworkLoader, env: SolverEnv): PuzzleService {
   let vision: Promise<CurvyVision> | null = null;
   const get = () => (vision ??= CurvyVision.create(loader));
+  const solver = curvySolver(env);
 
-  /** A jumbled state is checked with the server's shape walk when its solver is there (cube-shaped ones are checked by
-   * their twists already); without it the state stays unverified (``checked`` empty). */
+  /** A jumbled state is checked with the solver's shape walk (cube-shaped ones are checked by their twists already);
+   * when the solver cannot be loaded the state stays unverified (``checked`` empty). */
   async function verify(d: CurvyDecode): Promise<CurvyDecode> {
     if (!d.poses || d.checked === 'twists' || !d.legal) return d;
-    const c = await serverCheck(d.poses).catch(() => null);
+    const c = await solver.check(d.poses).catch((err) => (console.warn('the Curvy shape check failed', err), null));
     if (!c) return d;
     d.checked = 'shape walk';
     if (!c.reachable) {
@@ -181,9 +215,19 @@ export function curvyService(loader: NetworkLoader, serverCheck: CurvyCheck): Pu
     return d;
   }
 
+  const poses = (body: any, lay: Awaited<ReturnType<typeof curvyLayout>>) => {
+    const p = ints(body, 'poses', lay.nPieces, 0, lay.nPoses - 1);
+    const problems = lay.checkState(p);
+    if (problems.length) throw new UserError(problems.join('; '));
+    return p;
+  };
+
   return {
     load: async () => (await get()).load(),
+    solverStatus: () => solver.status(),
+    loadSolver: () => solving(() => solver.load()),
     locate: async (img) => (await get()).locate(img),
+    warm: async (img, quad) => (await get()).read(img, curvyOrder(quad), 1),
     async live(img, quad) {
       const probs = await (await get()).read(img, quad, 1);
       const p = rowMax(probs, 8);
@@ -193,13 +237,24 @@ export function curvyService(loader: NetworkLoader, serverCheck: CurvyCheck): Pu
       const v = await get();
       const lay = v.layout, geom = v.geom;
       const points = shots.map((s) => curvyOrder(s.quad));
-      const readings: Float64Array[] = [];
-      for (let i = 0; i < shots.length; i++) {
-        page.progress(`Reading photo ${i + 1} of 6`);
-        readings.push(await v.read(shots[i].image, points[i]));
+      const chosen = chosenColours(lay.colourLayouts, lay.colourActions, paint);
+      // One look at each photo first; only an answer that is not legal and clear is read again with every look (the
+      // first look is kept, so that costs no more than reading with every look at once).
+      const readAll = async (looks: number, how: string) => {
+        const out: Float64Array[] = [];
+        for (let i = 0; i < shots.length; i++) {
+          page.progress(`Reading photo ${i + 1} of 6${how}`);
+          out.push(await v.read(shots[i].image, points[i], looks));
+        }
+        page.progress('Fitting the photos together');
+        return out;
+      };
+      let readings = await readAll(1, '');
+      let ans = await v.find(readings, chosen);
+      if (!(ans.decode.legal && ans.margin >= CURVY_DOUBT)) {
+        readings = await readAll(CURVY_LOOKS, ' more closely');
+        ans = await v.find(readings, chosen);
       }
-      page.progress('Fitting the photos together');
-      const ans = await v.find(readings, chosenColours(lay.colourLayouts, lay.colourActions, paint));
       const cl = ans.colours;
       const logp = v.assemble(readings.map((r) => cl.modelColumns(evidence(r), 7)), ans.faces, ans.turns);
       const d = await verify(ans.decode);
@@ -224,10 +279,16 @@ export function curvyService(loader: NetworkLoader, serverCheck: CurvyCheck): Pu
       const lay = await curvyLayout();
       if (path === 'decode') return curvyJson(await verify(await curvyExact(ints(body, 'observation', lay.nPositions, 0, EMPTY), lay)));
       if (path === 'from-poses') {
-        const poses = ints(body, 'poses', lay.nPieces, 0, lay.nPoses - 1);
-        const problems = lay.checkState(poses);
-        if (problems.length) throw new UserError(problems.join('; '));
-        return { poses, observation: lay.observe(poses), cubeShape: lay.isCubeShape(poses), outOfShape: lay.piecesOutOfShape(poses) };
+        const p = poses(body, lay);
+        return { poses: p, observation: lay.observe(p), cubeShape: lay.isCubeShape(p), outOfShape: lay.piecesOutOfShape(p) };
+      }
+      if (path === 'check') {
+        const p = poses(body, lay);
+        return solving(() => solver.check(p));
+      }
+      if (path === 'solve') {
+        const p = poses(body, lay);
+        return solving(() => solver.solve(p));
       }
       throw new UserError(`No such request: ${path}`, 404);
     },

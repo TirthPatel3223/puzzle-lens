@@ -45,6 +45,8 @@ export class CheckScreen implements Screen {
     model.append(this.seg.el, h('p', 'hint', reading!.cards.length ? 'Drag to turn the model. The numbers on it are the photos.' : 'Drag to turn the model.'));
     this.nextEl = card('Next');
     app.panel.append(this.statusEl, model, this.nextEl, app.serverLine());
+    // The solver's tables load while the state is checked, so the first solve starts sooner.
+    void app.driver.api.loadSolver().then(() => app.refreshHealth(), () => app.refreshHealth());
 
     const view = app.ses.view;
     view.mount(box);

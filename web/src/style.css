@@ -47,6 +47,9 @@
   --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.4);
   color-scheme: dark;
 }
+/* Switching themes fades from one to the other (main.ts). Clicks go through while it does. */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.45s; }
+::view-transition { pointer-events: none; }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; background: var(--bg); }
@@ -70,7 +73,20 @@ button:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 
 :root[data-theme='dark'] .theme-toggle .icon-sun { display: block; }
 
 .panel__header { display: flex; flex-direction: column; gap: 8px; }
-.puzzle-select { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--glass); color: var(--title); font-size: 18px; font-weight: 750; cursor: pointer; }
+.dropdown { position: relative; }
+.dropdown__button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 10px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--glass); color: var(--title); font-size: 18px; font-weight: 750; text-align: left; cursor: pointer; }
+.dropdown__button:hover, .dropdown__button[aria-expanded='true'] { border-color: var(--accent); }
+.dropdown__chevron { flex: none; color: var(--accent); transition: transform 0.2s; }
+.dropdown__button[aria-expanded='true'] .dropdown__chevron { transform: rotate(180deg); }
+.dropdown__list { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 15; margin: 0; padding: 6px; border: 1px solid var(--border); border-radius: 18px; background: var(--bg); box-shadow: var(--shadow); list-style: none; animation: dropdown-in 0.16s ease-out; }
+/* The open list shows where the keyboard is by its highlighted option. */
+.dropdown__list:focus { outline: none; }
+.dropdown__option { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; font-size: 15px; font-weight: 650; cursor: pointer; }
+.dropdown__option.is-active { background: var(--hover); color: var(--title); }
+.dropdown__option[aria-selected='true'] { color: var(--accent); }
+.dropdown__tick { flex: none; visibility: hidden; }
+.dropdown__option[aria-selected='true'] .dropdown__tick { visibility: visible; }
+@keyframes dropdown-in { from { opacity: 0; transform: translateY(-6px); } }
 .eyebrow { margin: 0 0 8px; color: var(--muted); font-size: 11px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; }
 .eyebrow--brand { margin: 0; color: var(--accent); }
 .card { padding: 14px 16px; border: 1px solid var(--border); border-radius: 18px; background: var(--glass); box-shadow: var(--shadow); }

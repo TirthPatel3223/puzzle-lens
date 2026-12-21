@@ -12,8 +12,13 @@ import './style.css';
 const themeBtn = document.getElementById('theme-toggle')!;
 themeBtn.addEventListener('click', () => {
   const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = t;
+  const apply = () => {
+    document.documentElement.dataset.theme = t;
+  };
   localStorage.setItem('theme-choice', t);
+  // Fade the whole page from one theme to the other (style.css sets how long); older browsers just switch.
+  if (document.startViewTransition) document.startViewTransition(apply);
+  else apply();
 });
 
 const app = new App([maltese, tangram, curvy, megaminx], { photos: new PhotosScreen(), check: new CheckScreen(), solve: new SolveScreen() });

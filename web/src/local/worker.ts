@@ -1,7 +1,7 @@
 /**
  * The in-browser scanner, in a Web Worker so the page stays responsive: photos decoded to RGB pixels, the networks on
  * ONNX Runtime Web (WebGPU where the browser has it; otherwise WebAssembly, threads when the page is cross-origin
- * isolated, with the 8-bit reader; ?ep=wasm for WebAssembly anyway; on iOS WebAssembly on one thread, see `ios`),
+ * isolated, with the 8-bit reader; ?ep=wasm for WebAssembly anyway; on iOS WebAssembly, see `ios`),
  * the decoders, and each puzzle's scan. Pictures for the page (previews, flattened faces) go back as raw pixels and
  * the page encodes them. Everything runs on the visitor's own device.
  *
@@ -38,8 +38,8 @@ const RUNTIME_WASM = 'ort-wasm-simd-threaded.asyncify.wasm';
 let base = '';
 let params = new URLSearchParams();
 let backend = '';
-/** An iPhone or iPad (the page tells: see api.ts). There WebGPU and threaded WebAssembly make iOS kill the tab (it
- * reloads with the photos gone), so the networks run on WebAssembly on one thread unless ?ep=webgpu or ?threads=N. */
+/** An iPhone or iPad (the page tells: see api.ts). There WebGPU makes iOS kill the tab (it reloads with the photos
+ * gone), so the networks run on WebAssembly (threads work) unless ?ep=webgpu. */
 let ios = false;
 
 function configure(b: string, search: string, onIos: boolean): void {
@@ -51,7 +51,7 @@ function configure(b: string, search: string, onIos: boolean): void {
   ort.env.wasm.wasmPaths = new URL('ort/', base).href;
   // Only real errors in the visitor's console (not the runtime's notes on which nodes run where).
   ort.env.logLevel = 'error';
-  const threads = Number(params.get('threads')) || (ios ? 1 : Math.min(4, navigator.hardwareConcurrency || 1));
+  const threads = Number(params.get('threads')) || Math.min(4, navigator.hardwareConcurrency || 1);
   ort.env.wasm.numThreads = globalThis.crossOriginIsolated ? threads : 1;
   setHighsLocator(() => new URL(highsWasm, base).href);
 }

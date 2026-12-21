@@ -488,7 +488,7 @@ All from `web/`:
 
 Options in the address: `?puzzle=<id>` opens a puzzle, `?ep=wasm` keeps the vision networks off the GPU, `?int8=0` uses the float readers there, `?threads=N` sets the WebAssembly threads, `?qnet=fp32` uses the solvers' float Q-networks.
 
-On an iPhone or iPad the site runs WebAssembly on one thread by default, as if `?ep=wasm&threads=1` were in the address. With WebGPU or threaded WebAssembly, iOS killed the tab as soon as the networks started, and Safari reloaded it with every photo gone. `?ep=webgpu` or `?threads=N` still overrides this, for testing.
+On an iPhone or iPad the vision networks run on WebAssembly by default (threads included), as if `?ep=wasm` were in the address. On WebGPU, iOS killed the tab as soon as the networks started, and Safari reloaded it with every photo gone. `?ep=webgpu` still turns WebGPU on, for testing.
 
 ---
 

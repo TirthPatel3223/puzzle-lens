@@ -18,9 +18,9 @@ let nextId = 1;
 const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
 
 /**
- * An iPhone or iPad (every browser there is Safari's engine). There, ONNX Runtime on WebGPU or on threaded WebAssembly
- * makes iOS kill the tab, which reloads with every photo gone; one-thread WebAssembly works. The worker cannot tell an
- * iPad from a Mac (an iPad says it is a Mac, but has a touch screen), so the page tells it.
+ * An iPhone or iPad (every browser there is Safari's engine). There, ONNX Runtime on WebGPU makes iOS kill the tab,
+ * which reloads with every photo gone; WebAssembly works, threads included. The worker cannot tell an iPad from a Mac
+ * (an iPad says it is a Mac, but has a touch screen), so the page tells it.
  */
 function onIos(): boolean {
   return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

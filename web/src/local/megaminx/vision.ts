@@ -294,12 +294,23 @@ export class MegaminxVision extends Vision {
         if (!old || old.score < h.score) seen.set(key, { score: h.score, frames: held.frames, paint: held.paint });
       }
     }
-    const tried = [...seen.values()].sort((a, b) => b.score - a.score).slice(0, CANDIDATES).map((h) => {
-      const logp = assemble(evid, h.frames, this.geom, this.layout.nPositions);
+    const decoded = (h: Hyp, logp: Float64Array) => {
       const model = new Float64Array(logp.length);
       for (let p = 0; p < this.layout.nPositions; p++) for (let c = 0; c < N_COLOURS; c++) model[p * N_COLOURS + c] = logp[p * N_COLOURS + h.paint[c]];
       return { h, d: decodeLogp(model, this.layout) };
-    }).sort((a, b) => b.d.loglik - a.d.loglik);
+    };
+    const tried = [...seen.values()].sort((a, b) => b.score - a.score).slice(0, CANDIDATES)
+      .map((h) => decoded(h, assemble(evid, h.frames, this.geom, this.layout.nPositions))).sort((a, b) => b.d.loglik - a.d.loglik);
+    // Two look-alike colours (white and cream, blue and light blue, ...) can be taken for each other throughout,
+    // centres included: the best fit is decoded again with each pair of its colours swapped.
+    const top = tried[0].h, logp = assemble(evid, top.frames, this.geom, this.layout.nPositions);
+    for (let i = 0; i < 12; i++)
+      for (let j = i + 1; j < 12; j++) {
+        const paint = top.paint.slice();
+        [paint[i], paint[j]] = [paint[j], paint[i]];
+        tried.push(decoded({ ...top, paint }, logp));
+      }
+    tried.sort((a, b) => b.d.loglik - a.d.loglik);
     const { h, d } = tried[0];
     const others = tried.slice(1).filter((t) => t.d.observation!.some((x, i) => x !== d.observation![i]) || t.h.paint.some((x, i) => x !== h.paint[i])).map((t) => t.d.loglik);
     return { frames: h.frames, paint: h.paint, decode: d, margin: others.length ? d.loglik - Math.max(...others) : Infinity };

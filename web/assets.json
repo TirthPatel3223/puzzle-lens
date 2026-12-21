@@ -1,7 +1,7 @@
 {
  "repo": "TirthPatel3223/puzzle-lens",
- "tag": "assets-2026-12-19",
- "cdn": "https://huggingface.co/TirthPatel3223/puzzle-lens-assets/resolve/3f1b66319d36c9f5ae1ac43c10818728b4af7b05/",
+ "tag": "assets-2026-12-21",
+ "cdn": "https://huggingface.co/TirthPatel3223/puzzle-lens-assets/resolve/0d1b8cd369daaa1f92b908673338801768aec421/",
  "files": [
   {
    "path": "models/curvy/locator.onnx",
@@ -38,6 +38,24 @@
    "asset": "models__maltese__reader.onnx",
    "size": 33688661,
    "sha256": "248af551d7efafcbb118601b33a2e380b7de9bb40b5e3f53ef85d95aa605a099"
+  },
+  {
+   "path": "models/megaminx/locator.onnx",
+   "asset": "models__megaminx__locator.onnx",
+   "size": 23225351,
+   "sha256": "0c80c8356407fcfcba8713e390a900fa9a98dbc7295fd4e1437a2996d216d723"
+  },
+  {
+   "path": "models/megaminx/reader.int8.onnx",
+   "asset": "models__megaminx__reader.int8.onnx",
+   "size": 12027596,
+   "sha256": "b63eedd47548203b738b21661445368801364f7d491327ecbde501fc361350fb"
+  },
+  {
+   "path": "models/megaminx/reader.onnx",
+   "asset": "models__megaminx__reader.onnx",
+   "size": 23689922,
+   "sha256": "9a710c9b07bba712b2ab4a936abed045080742de919ad2e042d1187e0738bc7b"
   },
   {
    "path": "models/tangram/locator.onnx",
@@ -152,6 +170,54 @@
    "asset": "solver__maltese-gear-cube__solver.json",
    "size": 88750,
    "sha256": "3fe6f023149c8b93758cbcd606af0a50c6354165eec9a4bd759ff78e47c0f195"
+  },
+  {
+   "path": "solver/megaminx/h1_to_h2.int8.onnx",
+   "asset": "solver__megaminx__h1_to_h2.int8.onnx",
+   "size": 1592135,
+   "sha256": "e4d5833817bc0d200071c8b3473ed3de48e0a97f4652e576ddb01da9ae01d989"
+  },
+  {
+   "path": "solver/megaminx/h1_to_h2.onnx",
+   "asset": "solver__megaminx__h1_to_h2.onnx",
+   "size": 2777887,
+   "sha256": "e150ad2b08ed73a2d60ba53f2400a6f9f2832e1f82a94b847265308caf99148b"
+  },
+  {
+   "path": "solver/megaminx/h2_to_h3.int8.onnx",
+   "asset": "solver__megaminx__h2_to_h3.int8.onnx",
+   "size": 2256176,
+   "sha256": "f0aa4ea6bf2849ab89fbf85c0fd42db905e21ad063df4f40ab29744d14ab7c66"
+  },
+  {
+   "path": "solver/megaminx/h2_to_h3.onnx",
+   "asset": "solver__megaminx__h2_to_h3.onnx",
+   "size": 3437317,
+   "sha256": "e68dde4e1fea1086ed3ed17c9be6f813b7c471957b6539597f5a325eeab22ff4"
+  },
+  {
+   "path": "solver/megaminx/h3_to_h4.int8.onnx",
+   "asset": "solver__megaminx__h3_to_h4.int8.onnx",
+   "size": 3483938,
+   "sha256": "906b73a90c6e6cc3d0f35c7914a970a2ad43893f2227b7fa079b80878394648f"
+  },
+  {
+   "path": "solver/megaminx/h3_to_h4.onnx",
+   "asset": "solver__megaminx__h3_to_h4.onnx",
+   "size": 4662007,
+   "sha256": "9d9fe73e1ebe56a2438d4362c76bd626ea6209e4c0ec4c04585525c10e4773d9"
+  },
+  {
+   "path": "solver/megaminx/solver.bin",
+   "asset": "solver__megaminx__solver.bin",
+   "size": 1884528,
+   "sha256": "d0f5cd80a7f87a5698ec13afc7d7b794bc4483d637ce0113e7f2e5ae71173fb1"
+  },
+  {
+   "path": "solver/megaminx/solver.json",
+   "asset": "solver__megaminx__solver.json",
+   "size": 65420,
+   "sha256": "84242f1c941874a1aa59aaa0ce7961a014bb957841609e4a5408ad14556fa408"
   },
   {
    "path": "solver/tangram-cube-extreme/large.int8.onnx",

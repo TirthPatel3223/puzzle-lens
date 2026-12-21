@@ -58,6 +58,7 @@ Keep the Hugging Face repository and the GitHub releases too. The deployed site 
 | **Maltese Gear Cube** (Meffert's) | ≈ 4.5 × 10⁵⁸ | Trained: **99.5%** of synthetic scans exactly right | Ladder solver: about 470 quarter turns in about 10–15 s |
 | **Tangram Cube Extreme** (DaYan) | 4.75 × 10²⁸ | Trained (v1, experimental): about 67% of synthetic scans exactly right; mistakes can be fixed by hand in the app | Ladder solver: about 90 moves in about 1–2 s |
 | **Curvy Copter Plus** (Meffert's) | jumbles: over 10¹⁰ shapes | Trained (v1, experimental): about 74% of synthetic scans exactly right (81% cube-shaped, 72% jumbled) | Shape walk + ladder: about 150–230 moves in a few seconds |
+| **Megaminx** | ≈ 1.0 × 10⁶⁸ | Trained (v1, synthetic only): about 92% of synthetic twelve-photo scans exactly right, in any colour scheme | Ladder solver (an exact table, then three Q-network rungs): about 90–105 face turns in about 3 s |
 
 The Tangram Cube Extreme changes shape as you turn it, and the Curvy Copter Plus jumbles. The scanner reads both in any shape.
 
@@ -71,6 +72,7 @@ The Tangram Cube Extreme changes shape as you turn it, and the Curvy Copter Plus
 - [Under the hood: Maltese Gear Cube](#under-the-hood-maltese-gear-cube)
 - [Under the hood: Tangram Cube Extreme](#under-the-hood-tangram-cube-extreme)
 - [Under the hood: Curvy Copter Plus](#under-the-hood-curvy-copter-plus)
+- [Under the hood: Megaminx](#under-the-hood-megaminx)
 - [Results](#results)
 - [The local version](#the-local-version)
 - [Training](#training)
@@ -156,13 +158,13 @@ The `site` container runs `npm ci`, `npm run assets` and `npm run build` on this
 
 **What runs where.** Everything runs in the browser, on the visitor's own device, in a Web Worker: photos, the live webcam check, the scan, the legality check, the 3D model, and solving. The vision networks run on ONNX Runtime Web (on the GPU with WebGPU where the browser has it, otherwise on WebAssembly with up to 4 threads and the 8-bit readers). The solvers run on WebAssembly: each ladder rung is an exact table (a byte per state, by the state's rank) or a Q* search guided by its 8-bit Q-network (`?qnet=fp32` for the float ones). Every solution is replayed on the solver's own tables, on the scanner's model of the puzzle (the Curvy Copter Plus: move by move on its legality oracle) and on the 3D engine before you see it.
 
-**Each puzzle's files are downloaded only when the visitor asks.** A puzzle's page has a *Download the networks* button and a progress bar. It downloads the scanner's networks for that device (the full reader with WebGPU, the 8-bit one without) and that puzzle's solver: with WebGPU 85 MB for the Maltese Gear Cube, 53 MB for the Tangram Cube Extreme and 60 MB for the Curvy Copter Plus (without it: 68, 41 and 49 MB). Photos, the webcam and typed states unlock once the networks have started. The files download all at once, the large ones in 4 MB pieces, six requests at a time. Each one is checked against its SHA-256 in `web/assets.json` and kept in the browser's Cache Storage, so a returning visitor downloads nothing and sees no button. Other puzzles' files are never fetched. The code is in `web/src/local/files.ts`.
+**Each puzzle's files are downloaded only when the visitor asks.** A puzzle's page has a *Download the networks* button and a progress bar. It downloads the scanner's networks for that device (the full reader with WebGPU, the 8-bit one without) and that puzzle's solver: with WebGPU 85 MB for the Maltese Gear Cube, 53 MB for the Tangram Cube Extreme, 60 MB for the Curvy Copter Plus and 56 MB for the Megaminx (without it: 68, 41, 49 and 45 MB). Photos, the webcam and typed states unlock once the networks have started. The files download all at once, the large ones in 4 MB pieces, six requests at a time. Each one is checked against its SHA-256 in `web/assets.json` and kept in the browser's Cache Storage, so a returning visitor downloads nothing and sees no button. Other puzzles' files are never fetched. The code is in `web/src/local/files.ts`.
 
 The files come from `"cdn"` in `web/assets.json`: a commit of the Hugging Face repository `TirthPatel3223/puzzle-lens-assets`, laid out like `web/public`. A pinned commit never changes, and each file is checked against its SHA-256 anyway. Any host works if it sends `Access-Control-Allow-Origin`; without it, the isolated page cannot read the files. Without `"cdn"`, or with `?cdn=0`, the files come from the site itself. Vercel serves files this large slowly (about 0.2–0.3 MB/s measured from Chrome), while from Hugging Face the Maltese Gear Cube's 85 MB downloaded and started in under 9 s.
 
 **How fast.** A scan takes about 1 s after *Read the puzzle* (measured in Chrome on a laptop's integrated GPU: Maltese 1.0 s, Tangram 0.8 s, Curvy 1.4 s; it was 20–46 s). Each photo is read once, with one look, as soon as its face is found, so most of the work is done while the other photos come in. Only when that answer is not legal and clear (a margin under 10 nats) are the photos read again with every look (3 to 5, nudged and averaged), which gives exactly the old answer. On the CPU (`?ep=wasm`, or no WebGPU) the networks take about 4× longer; `?int8=0` uses the float readers there, `?threads=N` sets the threads.
 
-**How fast a solve is** (Chrome, WebAssembly, 4 threads, 8-bit Q-networks): Maltese about 10–15 s, Tangram about 1–2 s, Curvy a second or two (its shape walk is already done when a jumbled scan is checked).
+**How fast a solve is** (Chrome, WebAssembly, 4 threads, 8-bit Q-networks): Maltese about 10–15 s, Tangram about 1–2 s, Curvy a second or two (its shape walk is already done when a jumbled scan is checked), Megaminx about 3 s.
 
 Choose the puzzle in the drop-down at the top of the side panel (or open `?puzzle=tangram-cube-extreme`).
 
@@ -185,13 +187,13 @@ Pick the puzzle in the drop-down at the top of the side panel. Then there are th
 
 <sub>Six rendered photos from the evaluation set, uploaded in shuffled order. Each face is outlined where the network found it.</sub>
 
-- **One photo of each face**, uploaded or taken with the webcam, in any order and any way up.
+- **One photo of each face** (six; twelve for the Megaminx), uploaded or taken with the webcam, in any order and any way up.
 - **Square-on, filling most of the frame**, with the face's edges in view. Hold the cube or set it on a table, and keep your fingers off the face's edges.
 - **Even light**, without strong glare on the stickers.
 - **Webcam mode** has a square guide, a focus meter and <kbd>Space</kbd> to capture. The preview is mirrored for a front camera (**Mirror** flips it); the saved photos never are.
 - **Auto-capture:** the guide turns **green** when the networks find one new face that fills the square, holds steady and is read confidently. The photo is taken on the second green check in a row (about half a second; the second check makes sure the cube has stopped). Otherwise the guide turns **red** and shows the reason. The thresholds are in `web/src/photos.ts`.
 
-Or **type in a state** you already have: the Maltese solver's 144-entry array, Tangram moves from solved, or a Curvy Copter Plus pose list.
+Or **type in a state** you already have: the Maltese solver's 144-entry array, Tangram moves from solved, a Curvy Copter Plus pose list, or Megaminx moves from solved (or the 132 colours the Check step copies).
 
 ### 2. Check
 
@@ -257,6 +259,21 @@ The app uses the TwistyPuzzles forum notation for jumbling copters, as the 3D si
 | `UF-` | the same, anticlockwise |
 
 A solution starts with the moves that bring a jumbled puzzle back to the cube shape, then solves the cube shape with half turns and jumbling loops that come back flush.
+
+</details>
+
+<details>
+<summary><b>Megaminx notation</b></summary>
+
+Hold the puzzle **white on top, green in front**. The centres never move, so the faces keep their names: `U` top, `F` front, `R` and `L` either side of it, `BR` and `BL` at the back; `D` the bottom, with `DR`, `DL`, `DBR`, `DBL` and `B` around it (the 3D simulator's names).
+
+| Move | Turn |
+|---|---|
+| `R` | that face a fifth of a turn (72°) clockwise, looking at it |
+| `R'` | the same, counterclockwise |
+| `R2`, `R2'` | two fifths (144°) |
+
+The app names each face by its colour too, in your puzzle's colours.
 
 </details>
 
@@ -380,6 +397,20 @@ Measured on 300 rendered scans (73 cube-shaped, the rest jumbled, 20 pieces out 
 
 </details>
 
+## Under the hood: Megaminx
+
+A dodecahedron with twelve faces of eleven stickers: 12 centres that never move, 30 edges and 20 corners, 132 stickers in twelve colours.
+
+| Stage | What happens | Where |
+|---|---|---|
+| Layout | The 3D engine's sticker order, with each face's five corners and five neighbours, and every face turn as a permutation of the 132 stickers. The solver uses the same order (`tools/export_solver.py` checks every move). | `shared/megaminx/layout.json` |
+| Find the face | One heatmap with the face's **five corners**, the five strongest peaks, put in picture order. A pentagon looks the same every fifth of a turn, so the photo's way up is left open. | `web/src/local/megaminx/vision.ts` |
+| Cut | The camera pose from the five corners (IPPE; a least-squares homography for the context picture). **66 positions** per photo: the face's own 11 stickers and its five neighbours' 55, seen at an angle, each cut out in its own sticker's plane. | `web/src/local/megaminx/vision.ts` |
+| Read | `PositionReader`: a ResNet trunk per crop plus a context network, 13 classes (twelve colours, hidden). | `web/src/local/vision.ts` |
+| Fit the photos together | The centres never move and each has its own colour, so each photo's six centres say which face it shows, which way up, and the puzzle's colour scheme (any arrangement of the twelve colours). A beam search with each photo in turn taken as the anchor, then the scheme and the faces improved in turn; the best few fits are decoded in full. | `web/src/local/megaminx/vision.ts` |
+| Decode | Edges and corners each placed by the Hungarian algorithm, turned their likeliest way, then made legal at the least cost: an even permutation of each, edge flips adding up to 0 mod 2 and corner twists to 0 mod 3. | `web/src/local/megaminx/layout.ts` |
+| Solve | Cube_Solving_Pipeline's subgroup ladder (`megaminx-faces/subgroup_m12_45`): an exact table of 194,880 states for the first rung, then three rungs searched by Q* with their 8-bit Q-networks. Each solution is replayed on the solver's tables and on the 3D engine. | `web/src/local/solver/ladder.ts`, `web/src/local/solver/index.ts` |
+
 ---
 
 ## Results
@@ -414,6 +445,17 @@ Synthetic data only so far. Locator on 4,000 validation pictures: the midpoints 
 | usual colours / stickered another way | 79.7% / 68.4% |
 
 99.7% decode to a legal state. "Exactly right" counts a state as right even when it is read with the whole puzzle turned, because solving that state solves the puzzle held that way. Most wrong scans are wrong throughout (a wrong colour layout or a wrong face order); the rest have 2 to 10 stickers wrong, mostly petals and small triangles, which the Check step shows as unsure. Reports: `data/reports/curvy_scans_v1ft.json`, `curvy_twisted_*.json` (on the machine that ran them, with branch `slim-app`).
+
+### Megaminx (v1 networks)
+
+Synthetic data only so far. Locator on 4,000 validation pictures: the corners are off by 0.88% of the face's edge on average (p95 1.71%), and all five are within 3% in 99.4% of pictures. Reader: 85.2% of positions read right in single photos (twelve colours, several of them look-alikes: white, cream and gray; yellow and cream; blue and light blue). The twelve photos together are much better than one: every sticker is seen in about three photos, the centres fix the colour scheme, and every piece must be a real piece. End to end, on 300 rendered twelve-photo scans (shuffled, any way up), 1.6 s a scan on the GPU:
+
+| | exactly right |
+|---|---|
+| all scans | 91.7% |
+| usual colours / another colour scheme | 96.5% / 87.3% |
+
+All 300 decode to a legal state, and "exactly right" counts a state read with the whole puzzle turned as right. Of the 25 wrong scans, 14 have yellow and cream swapped throughout: the rendered puzzles draw each colour's shade on its own, so some have a yellow paler than their cream, which no real puzzle does (the next data set keeps the pair in order). The rest have 2 to 3 pieces wrong. After the fit, each pair of colours in the scheme is also tried swapped, and the scan is flagged as doubtful when another reading comes within 10 nats. Reports: `data/reports/megaminx_photos_v1.json`, `megaminx_scans_v1_swaps.json` (on the machine that ran them).
 
 ---
 
@@ -458,7 +500,7 @@ web/                      Vite + TypeScript + three.js: the site
   src/vendor/             the 3D simulator's puzzle engines (state and moves)
   src/local/              everything the app computes, in a Web Worker (worker.ts, services.ts):
     vision.ts, cv.ts        the networks' input and output, the camera pose, crops, resampling
-    maltese/, tangram/, curvy/   each puzzle's layout, decoder and scan
+    maltese/, tangram/, curvy/, megaminx/   each puzzle's layout, decoder and scan
     solver/               the solvers: the ladder (exact tables, Q* search), the Curvy legality oracle and shape walk
   assets.json             the GitHub release with the networks and solvers, and each file's checksum
   scripts/fetch-assets.mjs   npm run assets: downloads and checks them
@@ -483,16 +525,17 @@ docs/images/              the README's pictures
 - [ ] **Maltese: measure on real photos.** About 30 real scans with known states, scored with the evaluation tools in commit `c615d6a`. Targets: 99.8% per sticker, and 95% of scans needing no manual fix. Fine-tune on real scans if needed.
 - [ ] **Curvy Copter Plus: real photos.** Collect real scans with known states, score them, and fine-tune on them.
 - [ ] **Curvy Copter Plus: stickers no photo sees.** About half of jumbled scans hide one or two stickers from all six photos. An optional extra photo of a corner would close that gap.
+- [ ] **Megaminx: v2 data.** Keep look-alike colours in order on each rendered puzzle (yellow more saturated than cream, as on real puzzles), retrain, then collect real twelve-photo scans with known states and fine-tune on them.
 - [ ] More puzzles.
 
 ## Acknowledgements
 
-- **3D engines** come from [combinatorics-puzzle-simulator](https://github.com/TirthPatel3223/combinatorics-puzzle-simulator) ([try it live](https://tirthpatel3223.github.io/combinatorics-puzzle-simulator/)): the puzzles' state and move code is vendored into `web/src/vendor/`, and the meshes in `shared/meshes/` were baked from its renderers. Local additions are `MalteseState.fromPoses` and `rotated`, and the whole-cube rotation table in `moves.ts`.
+- **3D engines** come from [combinatorics-puzzle-simulator](https://github.com/TirthPatel3223/combinatorics-puzzle-simulator) ([try it live](https://tirthpatel3223.github.io/combinatorics-puzzle-simulator/)): the puzzles' state and move code is vendored into `web/src/vendor/`, and the meshes in `shared/meshes/` were baked from its renderers (the Megaminx's by `web/tools/bake-megaminx.gen.ts` on branch `full-version`). Local additions are `MalteseState.fromPoses` and `rotated`, and the whole-cube rotation table in `moves.ts`.
 - **Solvers** come from Cube_Solving_Pipeline ([deeprubik-ladder](https://github.com/TirthPatel3223/deeprubik-ladder), commits `d3e5c1b` and, for the Curvy Copter Plus, `71ad76b`). The browser solvers (`web/src/local/solver/`) are ports of its `tools/browser_solver` (Q* search, the Curvy legality oracle and masked shape search), and its Q-and-V networks are the learned rungs; the full sources of the earlier solvers are in commit `c615d6a` under `third_party/`.
 - The learned rungs follow the approach of [DeepCubeA](https://www.nature.com/articles/s42256-019-0070-z) (Agostinelli et al., *Solving the Rubik's cube with deep reinforcement learning and search*, 2019).
 - Built with [ONNX Runtime Web](https://onnxruntime.ai/), [three.js](https://threejs.org/), [HiGHS](https://highs.dev/) and [Vite](https://vite.dev/); the networks were trained with [PyTorch](https://pytorch.org/), and the training data was rendered with [Playwright](https://playwright.dev/) and the meshes built with [Manifold](https://github.com/elalish/manifold).
 
-The Maltese Gear Cube, the Tangram Cube Extreme and the Curvy Copter Plus (designed by Tom van der Zanden) are products of their respective makers; this project is not affiliated with them.
+The Maltese Gear Cube, the Tangram Cube Extreme, the Curvy Copter Plus (designed by Tom van der Zanden) and the Megaminx are products of their respective makers; this project is not affiliated with them.
 
 ## License
 

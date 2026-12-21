@@ -1,4 +1,5 @@
 import { ApiError, type Checked, type DownloadProgress, type Health, type PuzzleApi, type PuzzleHealth, health } from './api';
+import { dropdown } from './dropdown';
 import { type ColoursInfo, Palette } from './palette';
 import type { Mat3, Vec3 } from './vendor/puzzle/vec';
 import type { ViewPreset } from './vendor/render/scene';
@@ -280,18 +281,14 @@ export class App {
   /** The panel's header: the app's name and the puzzle drop-down. */
   header(): HTMLElement {
     const head = h('header', 'panel__header', '<p class="eyebrow eyebrow--brand">Puzzle Lens</p>');
-    const select = document.createElement('select');
-    select.className = 'puzzle-select';
-    select.setAttribute('aria-label', 'Puzzle');
-    for (const s of this.sessions) select.add(new Option(s.driver.title, s.driver.id, false, s === this.ses));
-    select.addEventListener('change', () => {
-      if (this.shots.length && !confirm(`Switch puzzles? The photos taken so far are dropped.`)) {
-        select.value = this.driver.id;
-        return;
-      }
-      this.setPuzzle(select.value);
-    });
-    head.append(select);
+    const choices = this.sessions.map((s) => ({ id: s.driver.id, label: s.driver.title }));
+    head.append(
+      dropdown('Puzzle', choices, this.driver.id, (id) => {
+        if (this.shots.length && !confirm(`Switch puzzles? The photos taken so far are dropped.`)) return;
+        this.setPuzzle(id);
+        this.panel.querySelector<HTMLElement>('.dropdown__button')?.focus();
+      }),
+    );
     return head;
   }
 

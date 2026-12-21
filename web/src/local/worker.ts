@@ -1,7 +1,7 @@
 /**
  * The in-browser scanner, in a Web Worker so the page stays responsive: photos decoded to RGB pixels, the networks on
  * ONNX Runtime Web (WebGPU where the browser has it; otherwise WebAssembly, threads when the page is cross-origin
- * isolated, with the 8-bit reader; ?ep=wasm for WebAssembly anyway),
+ * isolated, with the 8-bit reader; ?ep=wasm for WebAssembly anyway; on iOS WebAssembly on one thread, see `ios`),
  * the decoders, and each puzzle's scan. Pictures for the page (previews, flattened faces) go back as raw pixels and
  * the page encodes them. Everything runs on the visitor's own device.
  *
@@ -11,7 +11,7 @@
  * The networks' and solvers' files are downloaded when the visitor asks for a puzzle's (op download, see ./files.ts)
  * and kept in the browser; everything here reads them from there.
  *
- * Messages in:  { id, op: 'init', base, search } | { id, op, puzzle, ... }   (ops: files, download, load, locate, check,
+ * Messages in:  { id, op: 'init', base, search, ios } | { id, op, puzzle, ... }   (ops: files, download, load, locate, check,
  *               scan, post, solver-status, solver-load)
  * Messages out: { id, ok: true, result, pictures } | { id, ok: false, message, status } | { progress }
  *               | { download: { puzzle, done, total } }
@@ -38,27 +38,32 @@ const RUNTIME_WASM = 'ort-wasm-simd-threaded.asyncify.wasm';
 let base = '';
 let params = new URLSearchParams();
 let backend = '';
+/** An iPhone or iPad (the page tells: see api.ts). There WebGPU and threaded WebAssembly make iOS kill the tab (it
+ * reloads with the photos gone), so the networks run on WebAssembly on one thread unless ?ep=webgpu or ?threads=N. */
+let ios = false;
 
-function configure(b: string, search: string): void {
+function configure(b: string, search: string, onIos: boolean): void {
   base = b;
   params = new URLSearchParams(search);
+  ios = onIos;
   setBase(b, params.get('cdn') !== '0');
   // The runtime's loader and WebAssembly come from ort/ (see vite.config.ts), never from the app's bundle.
   ort.env.wasm.wasmPaths = new URL('ort/', base).href;
   // Only real errors in the visitor's console (not the runtime's notes on which nodes run where).
   ort.env.logLevel = 'error';
-  const threads = Number(params.get('threads')) || Math.min(4, navigator.hardwareConcurrency || 1);
+  const threads = Number(params.get('threads')) || (ios ? 1 : Math.min(4, navigator.hardwareConcurrency || 1));
   ort.env.wasm.numThreads = globalThis.crossOriginIsolated ? threads : 1;
   setHighsLocator(() => new URL(highsWasm, base).href);
 }
 
 const wasmName = () => `WebAssembly${(ort.env.wasm.numThreads ?? 1) > 1 ? `, ${ort.env.wasm.numThreads} threads` : ''}`;
 
-/** WebGPU where the browser has a GPU adapter (unless ?ep=wasm): several times faster than WebAssembly, with the
- * same answers (float32 on both; checked to ~1e-7). */
+/** WebGPU where the browser has a GPU adapter (unless ?ep=wasm, or on iOS unless ?ep=webgpu): several times faster
+ * than WebAssembly, with the same answers (float32 on both; checked to ~1e-7). */
 let gpuUsable: Promise<boolean> | null = null;
 const gpu = () => (gpuUsable ??= (async () => {
-  if (params.get('ep') === 'wasm' || !('gpu' in navigator)) return false;
+  const ep = params.get('ep') ?? (ios ? 'wasm' : null);
+  if (ep === 'wasm' || !('gpu' in navigator)) return false;
   try {
     return !!(await (navigator as any).gpu.requestAdapter({ powerPreference: 'high-performance' }));
   } catch {
@@ -119,6 +124,8 @@ async function makeNetwork(puzzle: string, name: 'locator' | 'reader'): Promise<
         // The GPU failed (lost device, out of memory, a bad driver): this network goes on on WebAssembly.
         console.warn(`WebGPU failed on the ${puzzle} ${name}; using WebAssembly`, err);
         onGpu = false;
+        // Free the GPU session first: holding both at once doubles the memory just when the device is struggling.
+        await s!.release().catch(() => undefined);
         s = await wasmSession(puzzle, name);
         backend = wasmName();
         out = await s.run(inputs);
@@ -206,12 +213,21 @@ async function decode(blob: Blob): Promise<Picture> {
   return { width: w, height: h, data };
 }
 
+/** Photos are decoded one at a time: six picked at once would otherwise hold six full-size bitmaps (a 48 MP photo is
+ * ~190 MB before it is shrunk), enough for a phone to kill the tab. */
+let decoding: Promise<unknown> = Promise.resolve();
+function decodeInTurn(blob: Blob): Promise<Picture> {
+  const next = decoding.then(() => decode(blob), () => decode(blob));
+  decoding = next.catch(() => undefined);
+  return next;
+}
+
 /** Each photo (by the page's id for it) is decoded once; live frames are not kept. */
 function photo(id: number | null, blob: Blob): Promise<Picture> {
   if (id === null) return decode(blob);
   let p = photos.get(id);
   if (!p) {
-    p = decode(blob);
+    p = decodeInTurn(blob);
     photos.set(id, p);
     p.catch(() => photos.delete(id));
   }
@@ -254,7 +270,7 @@ async function handle(msg: any, pictures: Pictures): Promise<unknown> {
   const s = () => service(msg.puzzle);
   switch (msg.op) {
     case 'init':
-      configure(msg.base, msg.search);
+      configure(msg.base, msg.search, msg.ios === true);
       return { isolated: globalThis.crossOriginIsolated };
     case 'files':
       return filesState(await needed(msg.puzzle));

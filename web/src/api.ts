@@ -17,6 +17,15 @@ let worker: Worker | null = null;
 let nextId = 1;
 const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
 
+/**
+ * An iPhone or iPad (every browser there is Safari's engine). There, ONNX Runtime on WebGPU or on threaded WebAssembly
+ * makes iOS kill the tab, which reloads with every photo gone; one-thread WebAssembly works. The worker cannot tell an
+ * iPad from a Mac (an iPad says it is a Mac, but has a touch screen), so the page tells it.
+ */
+function onIos(): boolean {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
 function getWorker(): Worker {
   if (!worker) {
     worker = new Worker(new URL('./local/worker.ts', import.meta.url), { type: 'module' });
@@ -36,7 +45,7 @@ function getWorker(): Worker {
       pending.clear();
       worker = null;
     };
-    void ask('init', { base: document.baseURI, search: location.search });
+    void ask('init', { base: document.baseURI, search: location.search, ios: onIos() });
   }
   return worker;
 }

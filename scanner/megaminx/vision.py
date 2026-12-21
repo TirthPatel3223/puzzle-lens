@@ -287,6 +287,17 @@ class MegaminxVision(Vision):
             d = decode_logp(assemble(evid, frames, self.geom, self.layout.n_positions)[:, paint], self.layout)
             tried.append((d.loglik, frames, paint, d))
         tried.sort(key=lambda x: -x[0])
+        # Two look-alike colours (white and cream, blue and light blue, ...) can be taken for each other throughout,
+        # centres included: the best fit is decoded again with each pair of its colours swapped.
+        _, frames, paint, _ = tried[0]
+        logp = assemble(evid, frames, self.geom, self.layout.n_positions)
+        for i in range(12):
+            for j in range(i + 1, 12):
+                p2 = paint.copy()
+                p2[[i, j]] = p2[[j, i]]
+                d2 = decode_logp(logp[:, p2], self.layout)
+                tried.append((d2.loglik, frames, p2, d2))
+        tried.sort(key=lambda x: -x[0])
         _, frames, paint, d = tried[0]
         others = [t[0] for t in tried[1:] if not np.array_equal(t[3].observation, d.observation) or not np.array_equal(t[2], paint)]
         return Answer(frames, paint, d, float(d.loglik - max(others)) if others else float("inf"))

@@ -59,6 +59,7 @@ Keep the Hugging Face repository and the GitHub releases too. The deployed site 
 | **Maltese Gear Cube** (Meffert's) | ≈ 4.5 × 10⁵⁸ | Trained: **99.5%** of synthetic scans exactly right | Ladder solver: a verified solution in about 10–20 s |
 | **Tangram Cube Extreme** (DaYan) | 4.75 × 10²⁸ | Trained (v1, experimental): about 67% of synthetic scans exactly right; mistakes can be fixed by hand in the app | Ladder solver: about 90 moves in about 5 s |
 | **Curvy Copter Plus** (Meffert's) | jumbles: over 10¹⁰ shapes | Trained (v1, experimental): about 74% of synthetic scans exactly right (81% cube-shaped, 72% jumbled) | Shape walk + ladder: about 80–180 moves in 4–10 s |
+| **Megaminx** | ≈ 1.0 × 10⁶⁸ | Trained (v1, synthetic only): about 92% of synthetic twelve-photo scans exactly right, in any colour scheme | Ladder solver (an exact table, then three Q-network rungs, on onnxruntime): about 90–105 face turns in about 3 s |
 
 The Tangram Cube Extreme changes shape as you turn it, and the Curvy Copter Plus jumbles. The scanner reads both in any shape.
 
@@ -146,6 +147,8 @@ python -m zipfile -e ladder-tangram.zip .
 | `ladder-maltese.zip` | 290 MB | ~540 MB | `data/ladders/learned_r7/` |
 | `ladder-tangram.zip` | 251 MB | ~330 MB | `data/ladders/tangram_extreme/learned_r7/` |
 
+The Megaminx's networks (`data/checkpoints/megaminx/`) are not in the release yet either. Its solver is the website's: put the files of `solver/megaminx/` in `web/public/solver/megaminx/`, from the website's assets (`npm run assets` on branch `production` puts them in that branch's `web/public/solver/`) or with `tools/export_solver.py --puzzle megaminx --out web/public/solver`.
+
 The Curvy Copter Plus's networks (`data/checkpoints/curvy/`) and solver (`data/ladders/curvy_plus/`, about 420 MB) are not in the release yet. Copy them from a machine that has them; `tools/import_ladder.py --puzzle curvy` in commit `c615d6a` assembles the solver from a Cube_Solving_Pipeline checkout.
 
 **Option B: build them yourself** with the training pipeline (see [Training](#training)).
@@ -183,7 +186,7 @@ Pick the puzzle in the drop-down at the top of the side panel. Then there are th
 - **Webcam mode** has a square guide, a focus meter and <kbd>Space</kbd> to capture. The preview is mirrored for a front camera (**Mirror** flips it); the saved photos never are.
 - **Auto-capture:** the guide turns **green** when the networks find one new face that fills the square, holds steady and is read confidently. After 3 seconds of green, the photo is taken. Otherwise the guide turns **red** and shows the reason. The thresholds are in `web/src/photos.ts`.
 
-Or **type in a state** you already have: the Maltese solver's 144-entry array, Tangram moves from solved, or a Curvy Copter Plus pose list.
+Or **type in a state** you already have: the Maltese solver's 144-entry array, Tangram moves from solved, a Curvy Copter Plus pose list, or Megaminx moves from solved (or the 132 colours the Check step copies).
 
 ### 2. Check
 
@@ -407,7 +410,22 @@ Synthetic data only so far. Locator on 4,000 validation pictures: the midpoints 
 
 99.7% decode to a legal state. "Exactly right" counts a state as right even when it is read with the whole puzzle turned, because solving that state solves the puzzle held that way. Most wrong scans are wrong throughout (a wrong colour layout or a wrong face order); the rest have 2 to 10 stickers wrong, mostly petals and small triangles, which the Check step shows as unsure. Reports: `data/reports/curvy_scans_v1ft.json`, `curvy_twisted_*.json`.
 
+### Megaminx (v1 networks)
+
+Synthetic data only so far. Locator on 4,000 validation pictures: the corners are off by 0.88% of the face's edge on average (p95 1.71%), and all five are within 3% in 99.4% of pictures. Reader: 85.2% of positions read right in single photos (twelve colours, several of them look-alikes: white, cream and gray; yellow and cream; blue and light blue). The twelve photos together are much better than one: every sticker is seen in about three photos, the centres fix the colour scheme, and every piece must be a real piece. End to end, on 300 rendered twelve-photo scans (shuffled, any way up), 1.6 s a scan on the GPU:
+
+| | exactly right |
+|---|---|
+| all scans | 91.7% |
+| usual colours / another colour scheme | 96.5% / 87.3% |
+
+All 300 decode to a legal state, and "exactly right" counts a state read with the whole puzzle turned as right. Of the 25 wrong scans, 14 have yellow and cream swapped throughout: the rendered puzzles draw each colour's shade on its own, so some have a yellow paler than their cream, which no real puzzle does (the next data set keeps the pair in order). The rest have 2 to 3 pieces wrong. After the fit, each pair of colours in the scheme is also tried swapped, and the scan is flagged as doubtful when another reading comes within 10 nats. Reports: `data/reports/megaminx_photos_v1.json`, `megaminx_scans_v1_swaps.json` (on the machine that ran them).
+
+The Megaminx's scanner is `scanner/megaminx/` (the same steps as the website's `web/src/local/megaminx/` on branch `production`): five face corners located, 66 positions read per photo (its own 11 stickers and its neighbours' 55), the twelve photos fitted together by their centres, which also give the colour scheme, and a legal decode. Its solver is `scanner/qladder.py`, the website's ladder solver in Python on the same exported files.
+
 Evaluation reports are written to `data/reports/`.
+
+> **Windows Application Control.** On some Windows machines a policy blocks torchvision's native module (and HiGHS's). `scanner/vision.py` then builds the same ResNet-18 in plain PyTorch (the checkpoints load the same), so nothing needs to be turned off.
 
 ---
 
@@ -417,16 +435,16 @@ Evaluation reports are written to `data/reports/`.
 python -m scanner serve [--host 127.0.0.1] [--port 8000] [--warm] [--open]
 ```
 
-The server mounts each puzzle's endpoints under `/api/<puzzle-id>/`, where the puzzle id is `maltese-gear-cube`, `tangram-cube-extreme` or `curvy-copter-plus`. Interactive docs are at `/docs` while the server is running.
+The server mounts each puzzle's endpoints under `/api/<puzzle-id>/`, where the puzzle id is `maltese-gear-cube`, `tangram-cube-extreme`, `curvy-copter-plus` or `megaminx`. Interactive docs are at `/docs` while the server is running.
 
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/health` | Every puzzle's networks and solver: found, loaded, ready |
-| `POST …/vision/scan` | Six photos in, a decoded state out (with per-sticker confidence) |
+| `POST …/vision/scan` | Six photos (Megaminx: twelve) in, a decoded state out (with per-sticker confidence) |
 | `POST …/vision/check` | Live webcam check of one frame (nothing is stored) |
 | `POST …/vision/locate` | Find the face in one photo |
 | `POST …/decode` | Decode or validate an edited state |
-| `POST …/from-array` (Maltese), `POST …/from-moves` (Tangram), `POST …/from-poses` (Curvy) | Build a state from an array, a move sequence or a pose list |
+| `POST …/from-array` (Maltese), `POST …/from-moves` (Tangram, Megaminx), `POST …/from-poses` (Curvy) | Build a state from an array, a move sequence or a pose list |
 | `POST …/check` (Curvy) | Can moves reach this state? (the solver's shape walk, and the corners' twists) |
 | `POST …/solve` | Solve a state; the solution is verified before it is returned |
 | `POST …/solver/load`, `POST …/vision/load` | Warm up the solver or the networks |
@@ -463,8 +481,8 @@ The website is a separate, web-only branch: it reads photos and solves in the br
 | Command | Writes |
 |---|---|
 | `python tools/export_onnx.py --out <web>/public/models` | the vision networks as ONNX (float16 weights) |
-| `python tools/quantize_onnx.py --out <web>/public/models` | 8-bit readers for computers without WebGPU (calibrated on `data/real` scans) |
-| `python tools/export_solver.py --pipeline ../Cube_Solving_Pipeline --out <web>/public/solver` | each ladder (moves, exact tables), the pipeline's Q-networks, the Curvy shape network and legality oracle |
+| `python tools/quantize_onnx.py --out <web>/public/models` | 8-bit readers for computers without WebGPU (calibrated on `data/real` scans; the Megaminx, until it has real ones, on its rendered scans) |
+| `python tools/export_solver.py --pipeline ../Cube_Solving_Pipeline --out <web>/public/solver` | each ladder (moves, exact tables), the pipeline's Q-networks, the Curvy shape network and legality oracle, and the Megaminx ladder (its Q-network rungs from `data/qrung/megaminx/onnx`) |
 | `python tools/release_assets.py --web <web> --upload` | publishes `models/` and `solver/` to Hugging Face (`TirthPatel3223/puzzle-lens-assets`, where visitors download them from) and as a GitHub release (tag `assets-<date>`, the backup), checks every file on Hugging Face, and writes `<web>/assets.json` with the Hugging Face commit as `"cdn"`. Commit that file on branch `production` and push. Needs `gh auth login` and `hf auth login`. Without `--upload` it only writes the manifest |
 | `python tools/make_fixtures.py`, `python tools/make_scan_fixtures.py <dir>` | the web tests' fixtures: Python answers the TypeScript ports are checked against |
 
@@ -509,6 +527,7 @@ data/                     not in git: checkpoints and ladders
 - [ ] **Tangram: retrain on v2 data** (`--layouts 0.5 --wide-shades`) so the readers tell red from orange on real webcams, and evaluate on real scans.
 - [ ] **Maltese: measure on real photos.** About 30 real scans with known states, scored with the evaluation tools in commit `c615d6a`. Targets: 99.8% per sticker, and 95% of scans needing no manual fix. Fine-tune on real scans if needed.
 - [ ] **Curvy Copter Plus: real photos.** Collect real scans with known states, score them, and fine-tune on them.
+- [ ] **Megaminx: v2 data.** Keep look-alike colours in order on each rendered puzzle (yellow more saturated than cream, as on real puzzles), retrain, then collect real twelve-photo scans with known states and fine-tune on them; put the networks in the release.
 - [ ] **Curvy Copter Plus: stickers no photo sees.** About half of jumbled scans hide one or two stickers from all six photos. An optional extra photo of a corner would close that gap.
 - [ ] More puzzles.
 
@@ -519,7 +538,7 @@ data/                     not in git: checkpoints and ladders
 - The learned rungs follow the approach of [DeepCubeA](https://www.nature.com/articles/s42256-019-0070-z) (Agostinelli et al., *Solving the Rubik's cube with deep reinforcement learning and search*, 2019).
 - Built with [PyTorch](https://pytorch.org/), [FastAPI](https://fastapi.tiangolo.com/), [OpenCV](https://opencv.org/), [SciPy](https://scipy.org/), [three.js](https://threejs.org/) and [Vite](https://vite.dev/); the training data was rendered with [Playwright](https://playwright.dev/) and the meshes built with [Manifold](https://github.com/elalish/manifold).
 
-The Maltese Gear Cube, the Tangram Cube Extreme and the Curvy Copter Plus (designed by Tom van der Zanden) are products of their respective makers; this project is not affiliated with them.
+The Maltese Gear Cube, the Tangram Cube Extreme, the Curvy Copter Plus (designed by Tom van der Zanden) and the Megaminx are products of their respective makers; this project is not affiliated with them.
 
 ## License
 

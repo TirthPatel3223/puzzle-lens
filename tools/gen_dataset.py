@@ -6,6 +6,7 @@ labels come from the engine state, so they are exact.
 
     Maltese Gear Cube      one face seen roughly face-on per picture; a scan is six pictures
     Tangram Cube Extreme   one face seen roughly face-on per picture, in any shape; a scan is six
+    Megaminx               one face seen roughly face-on per picture; a scan is twelve
     Curvy Copter Plus      one face seen roughly face-on per picture, cube-shaped or jumbled; a scan is six.
                            Its states come from a pool the solver's legality oracle makes once per folder
                            (<out>/states.bin, tools/curvy_states.py; needs python tools/import_ladder.py --puzzle curvy)
@@ -14,6 +15,7 @@ labels come from the engine state, so they are exact.
     python tools/gen_dataset.py --puzzle tangram --out D:/cube_data/tangram/v1/train --count 60000
     python tools/gen_dataset.py --puzzle tangram --out ... --count 200 --headed     # watch it work
     python tools/gen_dataset.py --puzzle curvy --out D:/cube_data/curvy/v1/train --count 60000
+    python tools/gen_dataset.py --puzzle megaminx --out D:/cube_data/megaminx/v1/train --count 60000 --layouts 0.5
 
 Writes  <out>/images/000123.jpg  and one line per picture in  <out>/meta.jsonl.
 It can be stopped and started again: pictures already there are skipped.
@@ -70,8 +72,10 @@ def start_dev_server(port: int) -> tuple[subprocess.Popen | None, str]:
     raise RuntimeError("the Vite dev server did not come up")
 
 
-PUZZLES = {"maltese": "maltese-gear-cube", "tangram": "tangram-cube-extreme", "curvy": "curvy-copter-plus"}
-SHOTS_PER_SCAN = {"maltese": 6, "tangram": 6, "curvy": 6}
+PUZZLES = {"maltese": "maltese-gear-cube", "tangram": "tangram-cube-extreme", "curvy": "curvy-copter-plus", "megaminx": "megaminx"}
+SHOTS_PER_SCAN = {"maltese": 6, "tangram": 6, "curvy": 6, "megaminx": 12}
+#: A scan's pictures have seeds scan * stride + shot.
+SCAN_STRIDE = {"maltese": 8, "tangram": 8, "curvy": 8, "megaminx": 16}
 
 
 def curvy_pool(out: Path, args: argparse.Namespace) -> bytes:
@@ -106,8 +110,8 @@ async def generate(args: argparse.Namespace, url: str) -> None:
                     done.add(m["seed"])
     shots = SHOTS_PER_SCAN[args.puzzle]
     if args.scans:
-        # A scan is several pictures of one puzzle; its pictures are numbered scan * 8 + shot.
-        seeds = [s for s in range(args.start_seed, args.start_seed + args.count) if s * 8 + shots - 1 not in done]
+        # A scan is several pictures of one puzzle; its pictures are numbered scan * stride + shot.
+        seeds = [s for s in range(args.start_seed, args.start_seed + args.count) if s * SCAN_STRIDE[args.puzzle] + shots - 1 not in done]
         print(f"{len(done) // shots} scans already in {out}; rendering {len(seeds)} more ({shots} pictures each)", flush=True)
     else:
         seeds = [s for s in range(args.start_seed, args.start_seed + args.count) if s not in done]

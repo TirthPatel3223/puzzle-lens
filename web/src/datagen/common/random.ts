@@ -183,14 +183,15 @@ export const USUAL_PAINT: readonly number[] = [0, 1, 2, 3, 4, 5];
 
 /**
  * The colour layout of the puzzle drawn for `seed`: paint[c] is the colour it shows where the model
- * shows colour c. The usual one, or with probability RENDER.layouts any permutation. It has its own
+ * shows colour c (of `colours` colours). The usual one, or with probability RENDER.layouts any permutation. It has its own
  * random stream, so everything else about the picture is the same as without it.
  */
-export function colourLayout(seed: number): number[] {
-  if (!RENDER.layouts) return USUAL_PAINT.slice();
+export function colourLayout(seed: number, colours = USUAL_PAINT.length): number[] {
+  const usual = Array.from({ length: colours }, (_, i) => i);
+  if (!RENDER.layouts) return usual;
   const rng = mulberry32((seed ^ 0x3c6ef372) >>> 0);
-  if (rng() >= RENDER.layouts) return USUAL_PAINT.slice();
-  const p = USUAL_PAINT.slice();
+  if (rng() >= RENDER.layouts) return usual;
+  const p = usual;
   for (let i = p.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [p[i], p[j]] = [p[j], p[i]];

@@ -16,16 +16,74 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import torchvision
 from torch.utils.data import DataLoader
+
+try:
+    import torchvision
+except Exception:          # torchvision's compiled part may be blocked or missing: fall back to the plain ResNet below
+    torchvision = None
 
 MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
 
 
-def resnet18(pretrained: bool) -> torchvision.models.ResNet:
-    weights = torchvision.models.ResNet18_Weights.IMAGENET1K_V1 if pretrained else None
-    return torchvision.models.resnet18(weights=weights)
+class _Block(nn.Module):
+    """torchvision's BasicBlock, with the same parameter names."""
+
+    def __init__(self, cin: int, cout: int, stride: int) -> None:
+        super().__init__()
+        self.conv1 = nn.Conv2d(cin, cout, 3, stride, 1, bias=False)
+        self.bn1 = nn.BatchNorm2d(cout)
+        self.relu = nn.ReLU(inplace=True)
+        self.conv2 = nn.Conv2d(cout, cout, 3, 1, 1, bias=False)
+        self.bn2 = nn.BatchNorm2d(cout)
+        self.downsample = (nn.Sequential(nn.Conv2d(cin, cout, 1, stride, bias=False), nn.BatchNorm2d(cout))
+                           if stride != 1 or cin != cout else None)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        idt = x if self.downsample is None else self.downsample(x)
+        y = self.relu(self.bn1(self.conv1(x)))
+        return self.relu(self.bn2(self.conv2(y)) + idt)
+
+
+class PlainResNet18(nn.Module):
+    """ResNet-18 in plain PyTorch, parameter for parameter torchvision's (so checkpoints and ImageNet weights load
+    into either): used where torchvision cannot be imported."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.conv1 = nn.Conv2d(3, 64, 7, 2, 3, bias=False)
+        self.bn1 = nn.BatchNorm2d(64)
+        self.relu = nn.ReLU(inplace=True)
+        self.maxpool = nn.MaxPool2d(3, 2, 1)
+        layers = []
+        cin = 64
+        for cout, stride in ((64, 1), (128, 2), (256, 2), (512, 2)):
+            layers.append(nn.Sequential(_Block(cin, cout, stride), _Block(cout, cout, 1)))
+            cin = cout
+        self.layer1, self.layer2, self.layer3, self.layer4 = layers
+        self.avgpool = nn.AdaptiveAvgPool2d(1)
+        self.fc = nn.Linear(512, 1000)
+        for m in self.modules():
+            if isinstance(m, nn.Conv2d):
+                nn.init.kaiming_normal_(m.weight, mode="fan_out", nonlinearity="relu")
+            elif isinstance(m, nn.BatchNorm2d):
+                nn.init.ones_(m.weight)
+                nn.init.zeros_(m.bias)
+
+
+#: torchvision's ImageNet weights for ResNet-18 (IMAGENET1K_V1)
+_RESNET18_URL = "https://download.pytorch.org/models/resnet18-f37072fd.pth"
+
+
+def resnet18(pretrained: bool) -> nn.Module:
+    if torchvision is not None:
+        weights = torchvision.models.ResNet18_Weights.IMAGENET1K_V1 if pretrained else None
+        return torchvision.models.resnet18(weights=weights)
+    net = PlainResNet18()
+    if pretrained:
+        net.load_state_dict(torch.hub.load_state_dict_from_url(_RESNET18_URL, progress=False))
+    return net
 
 
 class Normalise(nn.Module):

@@ -4,6 +4,7 @@
  *   shared/maltese/layout.json       pieces, what they show, moves and rotations, for the Python side
  *   shared/tangram/layout.json       positions, cells, placements, moves and the two photo views
  *   shared/curvy/layout.json         poses, positions, placements and their conflicts, and the six photo views
+ *   shared/megaminx/layout.json      positions, pieces, the 24 face turns and the twelve photo views
  *                                    (from the engine and shared/curvy/facts_header.json, the solver's pose table)
  *
  * Run: npm run export:shared        (after tools/export_solver_tables.py if the Maltese solver tables changed)
@@ -16,6 +17,7 @@ import { buildLayout } from '../src/maltese/layout';
 import { type SolverTables, deriveSolverMap } from '../src/maltese/solverMap';
 import { buildCurvyLayout } from '../src/curvy/layout';
 import { buildTangramLayout } from '../src/tangram/layout';
+import { buildMegaminxLayout } from '../src/megaminx/layout';
 
 const SHARED = join(__dirname, '..', '..', 'shared');
 
@@ -50,3 +52,12 @@ it('writes shared/curvy', async () => {
   const perFace = layout.faces.map((f) => layout.positions.filter((p) => p.normal[0] * f.normal[0] + p.normal[1] * f.normal[1] + p.normal[2] * f.normal[2] >= layout.faceMinCos).length);
   console.log(`curvy: ${layout.positions.length} positions (${layout.positions.filter((p) => p.onCube).length} on the cube), ${layout.poses.length} poses, ${layout.placements.length} placements, ${conflicts} conflicting pairs; positions per photo ${perFace.join(' ')}`);
 }, 600_000);
+
+it('writes shared/megaminx', () => {
+  const dir = join(SHARED, 'megaminx');
+  mkdirSync(dir, { recursive: true });
+  const layout = buildMegaminxLayout();
+  writeFileSync(join(dir, 'layout.json'), JSON.stringify(layout) + '\n');
+  const perFace = layout.faces.map((f) => layout.positions.filter((p) => p.normal[0] * f.normal[0] + p.normal[1] * f.normal[1] + p.normal[2] * f.normal[2] >= layout.faceMinCos).length);
+  console.log(`megaminx: ${layout.positions.length} positions, ${layout.pieces.length} pieces, ${layout.moves.length} moves; positions per photo ${perFace.join(' ')}`);
+});

@@ -277,3 +277,36 @@ export function curvySolver(env: SolverEnv) {
     },
   };
 }
+
+// ------------------------------------------------------------------------------------------ Megaminx
+
+/** The Megaminx: the solver's state is the colour (face index) at each of the 132 positions, in the scanner's own
+ * order (both are the engine's sticker order; tools/export_solver.py checks every move). */
+export function megaminxSolver(env: SolverEnv) {
+  const id = 'megaminx';
+  const files = new Loaded(() => ladderOf(env, id));
+  let opts: ReturnType<typeof solveOptions> | null = null;
+  return {
+    status: () => files.status,
+    load: () => files.get(),
+    async solve(observation: number[]) {
+      const { ladder } = await files.get();
+      opts ??= solveOptions(env, id);
+      const t0 = performance.now();
+      const { word, perRung } = await ladder.solve(observation, opts);
+      if (!sameAs(ladder.apply(observation, word), ladder.goal)) throw new Refused("the solution does not solve the state on the solver's tables");
+      const names = ladder.names, inv = ladder.inverse;
+      const runs = ladder.alg.runs(word);
+      // a run of a face's turns: R, R2, R' or R2' (fifths, clockwise seen from outside the face)
+      const moves = runs.map(([b, e]) => {
+        const name = e > 0 ? names[b] : names[inv[b]];
+        return { face: name.replace("'", ''), amount: name.endsWith("'") ? -Math.abs(e) : Math.abs(e) };
+      });
+      return {
+        word: moves.map((m) => m.face + (Math.abs(m.amount) === 2 ? '2' : '') + (m.amount < 0 ? "'" : '')).join(' '),
+        moves, turns: moves.length, fifths: word.length, seconds: secondsSince(t0), verified: true, source: 'solver',
+        detail: { perRung: Object.fromEntries(ladder.rungs.map((r, i) => [r.name, perRung[i]])) },
+      };
+    },
+  };
+}

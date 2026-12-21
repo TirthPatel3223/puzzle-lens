@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { loadLayout as curvyLayout } from '../src/local/curvy/layout';
 import { loadLayout as malteseLayout } from '../src/local/maltese/layout';
 import { CurvyOracle } from '../src/local/solver/curvy';
-import { type SolverEnv, curvySolver, malteseSolver, tangramSolver } from '../src/local/solver';
+import { type SolverEnv, curvySolver, malteseSolver, megaminxSolver, tangramSolver } from '../src/local/solver';
 import type { QvNet } from '../src/local/solver/qsearch';
 import { formatMove, parseWord, loadLayout as tangramLayout } from '../src/local/tangram/layout';
 
@@ -127,5 +127,23 @@ describe.skipIf(!have('curvy-copter-plus'))('Curvy Copter Plus solver', () => {
       expect(bad).toBe(-1);
       expect(lay.isCubeShape(Array.from(end))).toBe(true);
     }, 900_000);
+  }
+});
+
+describe.skipIf(!have('megaminx'))('Megaminx solver', () => {
+  const solver = megaminxSolver(env);
+  for (let i = 0; i < N; i++) {
+    it(`scramble ${i}`, async () => {
+      const { ladder } = await solver.load();
+      const r = rng(400 + i);
+      const scramble = Array.from({ length: 120 }, () => Math.floor(r() * 24));
+      const state = Array.from(ladder.apply(ladder.goal, scramble));
+      const t0 = performance.now();
+      const s = await solver.solve(state);
+      console.log(`megaminx ${i}: ${s.turns} turns (${s.fifths} fifths) in ${((performance.now() - t0) / 1000).toFixed(1)} s`, s.detail.perRung);
+      // replayed independently: each move a run of fifths of its face
+      const word = s.moves.flatMap((m) => Array(Math.abs(m.amount)).fill(ladder.names.indexOf(m.face + (m.amount < 0 ? "'" : ''))));
+      expect(Array.from(ladder.apply(state, word))).toEqual(Array.from(ladder.goal));
+    }, 600_000);
   }
 });

@@ -101,7 +101,7 @@ export interface Health {
 }
 
 const vision = { loaded: new Set<string>(), backend: null as string | null, error: null as string | null };
-const PUZZLES = ['maltese-gear-cube', 'tangram-cube-extreme', 'curvy-copter-plus'];
+const PUZZLES = ['maltese-gear-cube', 'tangram-cube-extreme', 'curvy-copter-plus', 'megaminx'];
 
 /** The browser's vision and solvers. */
 export async function health(): Promise<Health> {
@@ -168,7 +168,8 @@ export function puzzleApi(id: string) {
     check: (frame: Blob): Promise<Checked> =>
       Promise.race([ask<Checked>('check', { puzzle: id, blob: frame }), new Promise<never>((_, reject) => setTimeout(() => reject(new ApiError('The live check took too long.', 408)), 8000))]),
     scan(photos: { blob: Blob; name: string; quad?: number[][] }[], colours?: readonly number[]): Promise<unknown> {
-      if (photos.length !== 6) return Promise.reject(new ApiError(`A scan is six photos, one of each face; got ${photos.length}.`, 422));
+      const want = id === 'megaminx' ? 12 : 6;
+      if (photos.length !== want) return Promise.reject(new ApiError(`A scan is ${want === 12 ? 'twelve' : 'six'} photos, one of each face; got ${photos.length}.`, 422));
       return ask('scan', { puzzle: id, colours: colours ?? null, photos: photos.map((p) => ({ photoId: photoId(p.blob), blob: p.blob, name: p.name, quad: p.quad ?? null })) });
     },
     /** Load the solver's tables ahead of the first solve. */

@@ -26,7 +26,7 @@ export interface ColoursInfo {
 export const USUAL_PAINT: readonly number[] = [0, 1, 2, 3, 4, 5];
 
 export class Palette {
-  private paintNow: readonly number[] = USUAL_PAINT;
+  private paintNow: readonly number[];
   private readonly listeners = new Set<() => void>();
   private readonly word: RegExp;
 
@@ -40,7 +40,9 @@ export class Palette {
     readonly names: readonly string[],
     readonly ink: readonly string[] = [],
   ) {
-    this.word = new RegExp(`\\b(${names.join('|')})\\b`, 'gi');
+    this.paintNow = hex.map((_, i) => i);
+    // longest names first, so "light blue" is said as one colour, not as "blue"
+    this.word = new RegExp(`\\b(${[...names].sort((a, b) => b.length - a.length).join('|')})\\b`, 'gi');
   }
 
   /** The layout now shown: paint[c] for each model colour c. */
@@ -55,7 +57,8 @@ export class Palette {
 
   /** Show the cube with layout `paint` (null or undefined: the model's own colours). */
   set(paint: readonly number[] | null | undefined): void {
-    const next = paint && isLayout(paint) ? paint.slice() : USUAL_PAINT;
+    const usual = this.hex.map((_, i) => i);
+    const next = paint && isLayout(paint, this.hex.length) ? paint.slice() : usual;
     if (next.every((p, c) => p === this.paintNow[c])) return;
     this.paintNow = next;
     for (const f of this.listeners) f();
@@ -67,7 +70,7 @@ export class Palette {
     return () => this.listeners.delete(f);
   }
 
-  /** The colour drawn for model colour c (anything outside 0-5 is returned unchanged). */
+  /** The colour drawn for model colour c (anything outside the colours is returned unchanged). */
   shown(c: number): number {
     return c >= 0 && c < this.paintNow.length ? this.paintNow[c] : c;
   }
@@ -97,9 +100,9 @@ export class Palette {
 
 }
 
-/** Six colours, each once. */
-export function isLayout(paint: readonly number[]): boolean {
-  return paint.length === 6 && [...paint].sort((a, b) => a - b).every((p, i) => p === i);
+/** The colours (six unless said), each once. */
+export function isLayout(paint: readonly number[], n = 6): boolean {
+  return paint.length === n && [...paint].sort((a, b) => a - b).every((p, i) => p === i);
 }
 
 /** "orange and red swapped, green and blue swapped", from what the server says changed. */

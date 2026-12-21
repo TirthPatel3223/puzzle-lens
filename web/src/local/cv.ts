@@ -57,8 +57,23 @@ function solve(A: number[][], b: number[]): number[] {
   return M.map((r, i) => r[n] / r[i]);
 }
 
-/** cv2.getPerspectiveTransform: the homography taking four points src to dst. */
+/** cv2.getPerspectiveTransform: the homography taking four points src to dst. With more than four points (the
+ * Megaminx's five corners), the least-squares one (h33 = 1), as scanner/megaminx/vision.py ``homography``. */
 export function perspectiveTransform(src: readonly (readonly number[])[], dst: readonly (readonly number[])[]): M3 {
+  if (src.length > 4) {
+    const A: number[][] = [], b: number[] = [];
+    for (let i = 0; i < src.length; i++) {
+      const [x, y] = src[i], [u, v] = dst[i];
+      A.push([x, y, 1, 0, 0, 0, -x * u, -y * u]);
+      b.push(u);
+      A.push([0, 0, 0, x, y, 1, -x * v, -y * v]);
+      b.push(v);
+    }
+    const AtA = [0, 1, 2, 3, 4, 5, 6, 7].map((r) => [0, 1, 2, 3, 4, 5, 6, 7].map((c) => A.reduce((s, row) => s + row[r] * row[c], 0)));
+    const Atb = [0, 1, 2, 3, 4, 5, 6, 7].map((r) => A.reduce((s, row, i) => s + row[r] * b[i], 0));
+    const h = solve(AtA, Atb);
+    return [[h[0], h[1], h[2]], [h[3], h[4], h[5]], [h[6], h[7], 1]];
+  }
   const A: number[][] = [], b: number[] = [];
   for (let i = 0; i < 4; i++) {
     const [x, y] = src[i], [u, v] = dst[i];
@@ -246,7 +261,7 @@ export function ippe(ref: readonly P3[], pts: readonly P2[], K: M3): PoseCandida
   return out.sort((a, b) => a.error - b.error);
 }
 
-export const quadSide = (q: readonly P2[]): number => q.reduce((s, p, i) => s + Math.hypot(q[(i + 1) % 4][0] - p[0], q[(i + 1) % 4][1] - p[1]), 0) / 4;
+export const quadSide = (q: readonly P2[]): number => q.reduce((s, p, i) => s + Math.hypot(q[(i + 1) % q.length][0] - p[0], q[(i + 1) % q.length][1] - p[1]), 0) / q.length;
 
 /** The camera's pose from four points ``ref`` of the face plane (centred, z = 0) seen at ``pts`` (scanner/vision.py
  * face_pose): an assumed 60° lens; the solution with the face in front of the camera and facing it wins. ``robust``:

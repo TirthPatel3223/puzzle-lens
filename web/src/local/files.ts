@@ -26,7 +26,7 @@ const TRIES = 3;
 const STORE = 'puzzle-lens-files';
 
 /** Each puzzle's folder of scanner networks (public/models/<dir>). */
-const VISION_DIR: Readonly<Record<string, string>> = { 'maltese-gear-cube': 'maltese', 'tangram-cube-extreme': 'tangram', 'curvy-copter-plus': 'curvy' };
+const VISION_DIR: Readonly<Record<string, string>> = { 'maltese-gear-cube': 'maltese', 'tangram-cube-extreme': 'tangram', 'curvy-copter-plus': 'curvy', megaminx: 'megaminx' };
 export const visionDir = (puzzle: string) => VISION_DIR[puzzle] ?? puzzle;
 
 let base = '';

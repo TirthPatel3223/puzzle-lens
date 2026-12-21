@@ -3,6 +3,7 @@ import { CheckScreen } from './check';
 import { PhotosScreen } from './photos';
 import { curvy } from './puzzles/curvy';
 import { maltese } from './puzzles/maltese';
+import { megaminx } from './puzzles/megaminx';
 import { tangram } from './puzzles/tangram';
 import { SolveScreen } from './solve';
 import './style.css';
@@ -15,7 +16,7 @@ themeBtn.addEventListener('click', () => {
   localStorage.setItem('theme-choice', t);
 });
 
-const app = new App([maltese, tangram, curvy], { photos: new PhotosScreen(), check: new CheckScreen(), solve: new SolveScreen() });
+const app = new App([maltese, tangram, curvy, megaminx], { photos: new PhotosScreen(), check: new CheckScreen(), solve: new SolveScreen() });
 app.go('photos');
 void app.checkFiles();
 setInterval(() => void app.refreshHealth(), 15000);

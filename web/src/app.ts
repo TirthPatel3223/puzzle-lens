@@ -118,12 +118,21 @@ export interface Driver {
     readonly markCorner: number;
     readonly markTitle: string;
     readonly maxUnsure: number;
+    /** Photos in a scan (default 6, one per face). */
+    readonly count?: number;
+    /** The located face's side times this is compared with the guide square (default 1: the face is the puzzle's width). */
+    readonly faceScale?: number;
     signature(c: Checked): unknown;
     sameAs(c: Checked, taken: readonly unknown[]): number;
   };
   readonly legend: string;
   /** Doubt below this probability. */
   readonly doubt: number;
+  /** The value that means "no sticker here" (default 6), and what the camera read for a hidden sticker (default 7). */
+  readonly empty?: number;
+  /** The 3D model's label of face i (default: its colour's initial; the Megaminx, whose colours share initials: its name). */
+  readonly faceBadge?: (face: number) => string;
+  readonly hidden?: number;
   fromScan(scan: unknown): { reading: Reading; decoded: Decoded };
   decode(values: readonly number[], reading: Reading): Promise<Decoded>;
   /** Typing a state in instead of scanning. */

@@ -4,7 +4,6 @@ import { readPhotos } from './photos';
 import { scale } from './vendor/puzzle/vec';
 import { faceView } from './view3d';
 
-const EMPTY = 6;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const svg = (tag: string, attrs: Record<string, string | number>): SVGElement => {
   const e = document.createElementNS(SVG_NS, tag);
@@ -56,7 +55,7 @@ export class CheckScreen implements Screen {
     view.setBadges(
       reading!.cards.length
         ? reading!.cards.map((c, k) => ({ at: scale(d.faces[c.face].normal, d.badge), text: String(k + 1), title: c.title }))
-        : d.faces.map((f, i) => ({ at: scale(f.normal, d.badge), text: d.palette.nameOf(i)[0].toUpperCase(), title: `${d.palette.nameOf(i)} face` })),
+        : d.faces.map((f, i) => ({ at: scale(f.normal, d.badge), text: d.faceBadge?.(i) ?? d.palette.nameOf(i)[0].toUpperCase(), title: `${d.palette.nameOf(i)} face` })),
     );
     view.setView('corner', false);
     this.seg.set('corner');
@@ -94,6 +93,7 @@ export class CheckScreen implements Screen {
 
   private faceCard(c: FaceCard, k: number): HTMLElement {
     const pal = this.app.driver.palette;
+    const EMPTY = this.app.driver.empty ?? 6;
     const values = this.app.ses.reading!.values;
     const el = h('article', 'face-card');
     const head = h('header', 'face-card__head', `<span class="face-card__badge">${k + 1}</span><span class="face-card__name">${escapeHtml(c.title)}</span>`);
@@ -149,6 +149,7 @@ export class CheckScreen implements Screen {
   private editor(card: HTMLElement, pic: HTMLElement, c: FaceCard, m: Mark): void {
     card.querySelector('.face-pop')?.remove();
     const pal = this.app.driver.palette;
+    const EMPTY = this.app.driver.empty ?? 6, HIDDEN = this.app.driver.hidden ?? 7;
     const values = this.app.ses.reading!.values;
     const pop = h('div', 'face-pop');
     pop.append(h('p', 'face-pop__title', m.label));
@@ -159,7 +160,7 @@ export class CheckScreen implements Screen {
     zoom.style.backgroundPosition = `${60 - m.x * 480}px ${60 - m.y * 480}px`;
     pop.append(zoom);
     if (m.read !== undefined && m.readProb !== undefined) {
-      const said = m.read === 7 ? 'hidden' : m.read === EMPTY ? 'no sticker' : pal.nameOf(m.read);
+      const said = m.read === HIDDEN ? 'hidden' : m.read === EMPTY ? 'no sticker' : pal.nameOf(m.read);
       pop.append(h('p', 'face-pop__info', `Camera read: ${said} (${Math.round(m.readProb * 100)}% sure)`));
     }
     const close = () => {
@@ -176,7 +177,7 @@ export class CheckScreen implements Screen {
       this.edited();
     };
     const sw = h('div', 'swatches');
-    for (let colour = 0; colour < 6; colour++) {
+    for (let colour = 0; colour < pal.hex.length; colour++) {
       const b = button('', `swatch${colour === values[m.i] ? ' is-on' : ''}`, () => set(colour), pal.nameOf(colour));
       b.style.background = pal.hexOf(colour);
       sw.append(b);

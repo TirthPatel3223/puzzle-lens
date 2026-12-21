@@ -9,7 +9,9 @@ import { decodeJson as curvyJson, decodeExact as curvyExact, type CurvyDecode } 
 import { loadLayout as curvyLayout } from './curvy/layout';
 import { CurvyVision, DOUBT_NATS as CURVY_DOUBT, LOOKS as CURVY_LOOKS, pictureOrder as curvyOrder } from './curvy/vision';
 import { decodeExact as malteseExact, decodeJson as malteseJson } from './maltese/decode';
-import { MissingFiles, NotSolvable, Refused, type SolverEnv, type SolverStatus, curvySolver, malteseSolver, tangramSolver } from './solver';
+import { MissingFiles, NotSolvable, Refused, type SolverEnv, type SolverStatus, curvySolver, malteseSolver, megaminxSolver, tangramSolver } from './solver';
+import { decodeExact as megaminxExact, decodeJson as megaminxJson, loadLayout as megaminxLayout } from './megaminx/layout';
+import { MegaminxVision, DOUBT_NATS as MEGAMINX_DOUBT, LOOKS as MEGAMINX_LOOKS, assemble as megaminxAssemble, evidence as megaminxEvidence, pictureOrder as megaminxOrder } from './megaminx/vision';
 import { FACE_NAMES, N_CELLS, N_GEARS, STATE_DIM } from './maltese/layout';
 import { MalteseVision, margin as arrangementMargin, roll, turnFace } from './maltese/vision';
 import { decodeExact as tangramExact, decodeJson as tangramJson } from './tangram/decode';
@@ -289,6 +291,99 @@ export function curvyService(loader: NetworkLoader, env: SolverEnv): PuzzleServi
       if (path === 'solve') {
         const p = poses(body, lay);
         return solving(() => solver.solve(p));
+      }
+      throw new UserError(`No such request: ${path}`, 404);
+    },
+  };
+}
+
+// ------------------------------------------------------------------------------------------ Megaminx
+
+const MEGAMINX_SURE = 0.85;
+
+/** The Megaminx: twelve photos, one per face. Values are one colour (face index 0-11) per position (132); the colour
+ * scheme comes from the centres, so a scan says it (``colours.paint``) and the page paints with it. */
+export function megaminxService(loader: NetworkLoader, env: SolverEnv): PuzzleService {
+  let vision: Promise<MegaminxVision> | null = null;
+  const get = () => (vision ??= MegaminxVision.create(loader));
+  const solver = megaminxSolver(env);
+  const coloursJson = (paint: readonly number[], names: readonly string[]) => {
+    const changed = paint.flatMap((c, m) => (c === m ? [] : [{ model: names[m], cube: names[c] }]));
+    return { paint: paint.slice(), kind: changed.length ? 'other' : 'default', usual: !changed.length, changed };
+  };
+  return {
+    load: async () => (await get()).load(),
+    solverStatus: () => solver.status(),
+    loadSolver: () => solving(() => solver.load()),
+    locate: async (img) => (await get()).locate(img),
+    warm: async (img, quad) => (await get()).read(img, megaminxOrder(quad), 1),
+    async live(img, quad) {
+      const probs = await (await get()).read(img, quad, 1);
+      const p = rowMax(probs, 13);
+      return { unsure: p.filter((x) => x < MEGAMINX_SURE).length, minProb: round(Math.min(...p), 4), labels: rowArgmax(probs, 13) };
+    },
+    async scan(shots, _paint, page) {
+      const v = await get();
+      const lay = v.layout, geom = v.geom;
+      const points = shots.map((s) => megaminxOrder(s.quad));
+      const readAll = async (looks: number, how: string) => {
+        const out: Float64Array[] = [];
+        for (let i = 0; i < shots.length; i++) {
+          page.progress(`Reading photo ${i + 1} of ${shots.length}${how}`);
+          out.push(await v.read(shots[i].image, points[i], looks));
+        }
+        page.progress('Fitting the photos together');
+        return out;
+      };
+      let readings = await readAll(1, '');
+      let ans = v.find(readings);
+      if (!(ans.decode.legal && ans.margin >= MEGAMINX_DOUBT)) {
+        readings = await readAll(MEGAMINX_LOOKS, ' more closely');
+        ans = v.find(readings);
+      }
+      const logp = megaminxAssemble(readings.map(megaminxEvidence), ans.frames, geom, lay.nPositions);
+      // what was read, in the model's colours (the puzzle shows paint[c] where the model has c)
+      const toModel = new Array<number>(12);
+      ans.paint.forEach((c, m) => (toModel[c] = m));
+      const rows = geom.positionOf as number[][][];
+      const modelRead = rowArgmax(logp, 12).map((c) => toModel[c]);
+      return {
+        decode: megaminxJson(ans.decode), margin: Number.isFinite(ans.margin) ? round(ans.margin, 2) : null, doubtful: ans.margin < MEGAMINX_DOUBT,
+        read: modelRead, readProb: rowMax(logp, 12).map((x) => round(Math.exp(x), 4)),
+        colours: coloursJson(ans.paint, lay.colourNames), alternatives: [],
+        photos: ans.frames.map((k, i) => {
+          const f = Math.floor(k / 5), t = k % 5;
+          const shown = rowArgmax(readings[i], 13).map((c) => (c < 12 ? toModel[c] : c));
+          const best = rowMax(readings[i], 13);
+          const [flat, pts] = v.flatten(shots[i].image, points[i]);
+          return {
+            shot: i, name: shots[i].name, face: lay.faceNames[f], faceIndex: f, turn: t, quad: fractions(points[i], shots[i].image),
+            locateConfidence: round(shots[i].confidence, 4), flat: page.dataUrl(flat),
+            positions: rows[f][t].map((position, j) => ({ position, x: round(pts[j][0] / 448, 4), y: round(pts[j][1] / 448, 4), flat: geom.flat[j], read: shown[j], prob: round(best[j], 4) })),
+          };
+        }),
+      };
+    },
+    async post(path, body) {
+      const lay = await megaminxLayout();
+      if (path === 'decode') return megaminxJson(megaminxExact(ints(body, 'observation', lay.nPositions, 0, 11), lay));
+      if (path === 'from-moves') {
+        const text = String(body?.moves ?? '').slice(0, 4000);
+        const word = text.split(/\s+/).filter(Boolean).flatMap((tok) => {
+          const m = /^([A-Z]+)(2?)('?)$/.exec(tok.toUpperCase().replace('’', "'"));
+          const face = m ? lay.moveNames.indexOf(m[1]) : -1;
+          if (!m || face < 0) throw new UserError(`Not a Megaminx move: ${tok}`);
+          const idx = face + (m[3] ? 1 : 0);
+          return Array(m[2] ? 2 : 1).fill(idx);
+        });
+        const observation = lay.apply(lay.solved, word);
+        return { observation, moves: word.length };
+      }
+      if (path === 'solve') {
+        const obs = ints(body, 'observation', lay.nPositions, 0, 11);
+        const d = megaminxExact(obs, lay);
+        if (!d.legal) throw new UserError(`This is not a state the moves can reach: ${d.problems.map((p) => p.message).join(' ')}`, 409);
+        return solving(() => solver.solve(obs));
       }
       throw new UserError(`No such request: ${path}`, 404);
     },

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import * as ort from 'onnxruntime-node';
 import { describe, expect, it } from 'vitest';
 import type { P2 } from '../src/local/cv';
-import { curvyService, malteseService, tangramService } from '../src/local/services';
+import { curvyService, malteseService, megaminxService, tangramService } from '../src/local/services';
 import type { Network, NetworkLoader } from '../src/local/vision';
 import { MODELS, haveModels, scanFixtures } from './helpers';
 
@@ -28,7 +28,7 @@ const loader: NetworkLoader = async (puzzle, name) => {
 
 const page = { dataUrl: () => '', progress: () => {} };
 describe.skipIf(!process.env.EVAL)('one look first, on real scans', () => {
-  for (const [key, make] of [['maltese', malteseService], ['tangram', tangramService], ['curvy', (l: NetworkLoader) => curvyService(l, async () => null)]] as const) {
+  for (const [key, make] of [['maltese', malteseService], ['tangram', tangramService], ['curvy', (l: NetworkLoader) => curvyService(l, async () => null)], ['megaminx', (l: NetworkLoader) => megaminxService(l, null as any)]] as const) {
     const scans = haveModels(key) ? scanFixtures(key) : [];
     if (!scans.length) continue;
     const svc = (make as any)(loader);

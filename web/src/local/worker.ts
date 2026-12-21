@@ -22,7 +22,7 @@ import { setHighsLocator } from './curvy/decode';
 import { bytes, fetchAll, filesState, forgetPuzzle, listed, puzzleFiles, setBase } from './files';
 import type { P2, Picture } from './cv';
 import { resizeArea } from './cv';
-import { type PuzzleService, type Shot, curvyService, malteseService, tangramService } from './services';
+import { type PuzzleService, type Shot, curvyService, malteseService, megaminxService, tangramService } from './services';
 import type { SolverEnv } from './solver';
 import type { QvNet } from './solver/qsearch';
 import { UserError } from './util';
@@ -228,6 +228,7 @@ function service(id: string): PuzzleService {
     s =
       id === 'maltese-gear-cube' ? malteseService(loader, solverEnv)
       : id === 'tangram-cube-extreme' ? tangramService(loader, solverEnv)
+      : id === 'megaminx' ? megaminxService(loader, solverEnv)
       : curvyService(loader, solverEnv);
     services.set(id, s);
   }

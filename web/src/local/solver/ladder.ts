@@ -134,6 +134,27 @@ class Table {
         }
         return keys[lo] === k ? lo : -1;
       };
+    } else if (t.rank === 'sparse') {
+      // A coset rung: all but k slots hold one bulk class; the key lists the others (slot order) and their classes.
+      const keys = blobs.get<Float64Array>(t.keys), bulk: number = t.bulk, k: number = t.k, base = S * C;
+      this.rankOf = (v) => {
+        let key = 0, i = 0, p = 1;
+        for (let s = 0; s < S; s++) {
+          if (v[s] === bulk) continue;
+          if (i === k) return -1;
+          key += (s * C + v[s]) * p;
+          p *= base;
+          i++;
+        }
+        if (i !== k) return -1;
+        let lo = 0, hi = keys.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (keys[mid] < key) lo = mid + 1;
+          else hi = mid;
+        }
+        return keys[lo] === key ? lo : -1;
+      };
     } else if (t.rank === 'bits') {
       const bit = blobs.get<Uint8Array>(t.bit);
       this.rankOf = (v) => {

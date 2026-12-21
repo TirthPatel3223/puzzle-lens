@@ -27,7 +27,27 @@ sys.path.insert(0, str(ROOT))
 from scanner.common import DATA, checkpoints_dir, read_photo  # noqa: E402
 from tools.export_onnx import OUT, build, export, fix_pool  # noqa: E402
 
-SOURCES = {"maltese": DATA / "real" / "pending", "tangram": DATA / "real" / "tangram" / "pending", "curvy": DATA / "real" / "curvy" / "pending"}
+SOURCES = {"maltese": DATA / "real" / "pending", "tangram": DATA / "real" / "tangram" / "pending", "curvy": DATA / "real" / "curvy" / "pending",
+           "megaminx": DATA / "real" / "megaminx" / "pending"}
+#: Without saved real scans, a puzzle may calibrate on its rendered scans (folder of images/ and meta.jsonl, tools/
+#: gen_dataset.py on branch full-version): twelve shots each.
+RENDERED = {"megaminx": (Path.home() / "cube_scanner_data" / "megaminx" / "v1" / "scans", 12)}
+
+
+def rendered_photos(key: str, scans: int):
+    """(name, image bytes) per photo of the first ``scans`` rendered scans."""
+    import json
+
+    folder, per = RENDERED.get(key, (None, 0))
+    if folder is None or not (folder / "meta.jsonl").exists():
+        return []
+    rows = [json.loads(line) for line in (folder / "meta.jsonl").read_text(encoding="utf-8").splitlines()[:scans * per]]
+    out = []
+    for r in rows:
+        f = folder / r["file"]
+        if f.exists():
+            out.append(f.read_bytes())
+    return out
 
 
 def reader_inputs(key: str, v, scans: int, looks: int) -> list[dict[str, np.ndarray]]:
@@ -44,14 +64,14 @@ def reader_inputs(key: str, v, scans: int, looks: int) -> list[dict[str, np.ndar
     v.run = capture
     try:
         dirs = sorted(p for p in SOURCES[key].iterdir() if (p / "shot0.jpg").exists())[:scans] if SOURCES[key].is_dir() else []
-        for d in dirs:
-            for k in range(6):
-                image = read_photo((d / f"shot{k}.jpg").read_bytes())
-                quad, _ = v.locate(image)
-                if key == "curvy":
-                    from scanner.curvy.vision import picture_order
-                    quad = picture_order(quad)
-                v.read(image, quad, looks=looks)
+        photos = [(d / f"shot{k}.jpg").read_bytes() for d in dirs for k in range(6)] or rendered_photos(key, scans)
+        for raw in photos:
+            image = read_photo(raw)
+            quad, _ = v.locate(image)
+            if key == "curvy":
+                from scanner.curvy.vision import picture_order
+                quad = picture_order(quad)
+            v.read(image, quad, looks=looks)
     finally:
         v.run = run
     return feeds
@@ -63,14 +83,14 @@ def main() -> None:
     from onnxruntime.quantization.shape_inference import quant_pre_process
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--puzzle", choices=["maltese", "tangram", "curvy"], action="append")
+    ap.add_argument("--puzzle", choices=["maltese", "tangram", "curvy", "megaminx"], action="append")
     ap.add_argument("--scans", type=int, default=6, help="saved real scans per puzzle to calibrate on (the first ones; the rest stay unseen for checking)")
     ap.add_argument("--looks", type=int, default=3, help="looks per photo (the nudged ones widen the ranges a little)")
     ap.add_argument("--method", choices=["minmax", "entropy", "percentile"], default="minmax")
     ap.add_argument("--out", type=Path, default=OUT)
     a = ap.parse_args()
     torch.manual_seed(0)
-    for key in a.puzzle or ["maltese", "tangram", "curvy"]:
+    for key in a.puzzle or ["maltese", "tangram", "curvy", "megaminx"]:
         if not (checkpoints_dir(key) / "reader.pt").exists():
             print(f"{key}: no reader in {checkpoints_dir(key)}, skipped")
             continue

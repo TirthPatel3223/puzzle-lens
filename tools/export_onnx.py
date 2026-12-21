@@ -83,6 +83,10 @@ def build(key: str):
         from scanner.curvy.vision import CONTEXT, CROP, CurvyVision
         v = CurvyVision(device="cpu").load()
         return v, Probs(v.reader, None), (v.geom.n, CROP, CONTEXT), ["probs"]
+    if key == "megaminx":
+        from scanner.megaminx.vision import CONTEXT, CROP, MegaminxVision
+        v = MegaminxVision(device="cpu").load()
+        return v, Probs(v.reader, None), (v.geom.n, CROP, CONTEXT), ["probs"]
     raise ValueError(key)
 
 
@@ -133,12 +137,12 @@ def check(module: nn.Module, args: tuple, path: Path, inputs: list[str]) -> floa
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--puzzle", choices=["maltese", "tangram", "curvy"], action="append")
+    ap.add_argument("--puzzle", choices=["maltese", "tangram", "curvy", "megaminx"], action="append")
     ap.add_argument("--fp32", action="store_true", help="store float32 weights (twice the size)")
     ap.add_argument("--out", type=Path, default=OUT)
     a = ap.parse_args()
     torch.manual_seed(0)
-    for key in a.puzzle or ["maltese", "tangram", "curvy"]:
+    for key in a.puzzle or ["maltese", "tangram", "curvy", "megaminx"]:
         if not all((checkpoints_dir(key) / f"{n}.pt").exists() for n in ("locator", "reader")):
             print(f"{key}: no checkpoints in {checkpoints_dir(key)}, skipped")
             continue

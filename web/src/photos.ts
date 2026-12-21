@@ -11,7 +11,8 @@ const CHECK_FRESH_MS = 800;
 const TAKEN_PAUSE_MS = 1300;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-const COUNT = 6;
+/** Photos in a scan: six (one per face) unless the puzzle says otherwise (the Megaminx: twelve). Set on entering the step. */
+let COUNT = 6;
 
 /** Read the six photos (with the puzzle taken to have colour layout `colours`, when given) and go to Check. */
 export async function readPhotos(app: App, colours?: readonly number[]): Promise<void> {
@@ -57,6 +58,7 @@ export class PhotosScreen implements Screen {
 
   enter(app: App): void {
     this.app = app;
+    COUNT = app.driver.photos.count ?? 6;
     this.buildWork();
     this.buildPanel();
     this.renderSlots();
@@ -86,7 +88,7 @@ export class PhotosScreen implements Screen {
       return b;
     };
     seg.append(tab('upload', 'Upload photos'), tab('webcam', 'Use the webcam'));
-    top.append(seg, h('p', 'photos__hint', 'Six faces, straight on, any order, any way up: the scanner works out which face is which.'));
+    top.append(seg, h('p', 'photos__hint', `${COUNT === 12 ? 'Twelve' : 'Six'} faces, straight on, any order, any way up: the scanner works out which face is which.`));
     wrap.append(top);
 
     const cam = h('div', 'webcam');
@@ -417,7 +419,7 @@ export class PhotosScreen implements Screen {
               this.guideRect(video, guide),
               previous,
               this.app.shots.map((s) => s.signature),
-              { sameAs: this.protocol.sameAs, maxUnsure: this.protocol.maxUnsure },
+              { sameAs: this.protocol.sameAs, maxUnsure: this.protocol.maxUnsure, faceScale: this.protocol.faceScale },
             );
             previous = checked.reading ? checked.quad : null;
             this.liveNote = null;
@@ -726,7 +728,7 @@ const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b
 /** The face's mean side in pixels of the checked picture. */
 function quadSide(quad: readonly (readonly number[])[], width: number, height: number): number {
   const px = quad.map(([x, y]) => [x * width, y * height]);
-  return (dist(px[0], px[1]) + dist(px[1], px[2]) + dist(px[2], px[3]) + dist(px[3], px[0])) / 4;
+  return px.reduce((s, p, i) => s + dist(p, px[(i + 1) % px.length]), 0) / px.length;
 }
 
 /**
@@ -738,7 +740,7 @@ function judge(
   guide: FrameRect,
   previous: readonly (readonly number[])[] | null,
   taken: readonly unknown[],
-  options: { sameAs(c: Checked, taken: readonly unknown[]): number; maxUnsure: number },
+  options: { sameAs(c: Checked, taken: readonly unknown[]): number; maxUnsure: number; faceScale?: number },
 ): Verdict {
   if (!c.reading || c.confidence < LIVE.minConfidence) return { state: 'none', message: 'Show one face in the square' };
   const { quad, width: w, height: h } = c;
@@ -746,11 +748,11 @@ function judge(
   if (quad.some(([x, y]) => x < m || y < m || x > 1 - m || y > 1 - m)) {
     return { state: 'cut-off', message: 'Move back: the whole face must be in view' };
   }
-  const side = quadSide(quad, w, h);
+  const side = quadSide(quad, w, h) * (options.faceScale ?? 1);
   const guideSide = Math.min((guide.x1 - guide.x0) * w, (guide.y1 - guide.y0) * h);
   if (side < LIVE.minFill * guideSide) return { state: 'far', message: 'Closer: fill the square' };
-  const cx = (quad.reduce((s, p) => s + p[0], 0) / 4) * w;
-  const cy = (quad.reduce((s, p) => s + p[1], 0) / 4) * h;
+  const cx = (quad.reduce((s, p) => s + p[0], 0) / quad.length) * w;
+  const cy = (quad.reduce((s, p) => s + p[1], 0) / quad.length) * h;
   const gx = ((guide.x0 + guide.x1) / 2) * w;
   const gy = ((guide.y0 + guide.y1) / 2) * h;
   if (Math.hypot(cx - gx, cy - gy) > LIVE.maxOffCentre * guideSide) return { state: 'off-centre', message: 'Centre the face in the square' };

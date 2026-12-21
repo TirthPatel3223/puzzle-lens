@@ -14,11 +14,14 @@ and legality oracle). Writes per puzzle:
   the .bin (little-endian; offset, dtype and shape in the header).
 - <rung>.onnx and <rung>.int8.onnx: the learned rungs' networks (input ``states`` int32 (N, S), output ``qv`` (N, 1 + A):
   V, then Q per macro).
+- Megaminx: the pipeline's subgroup ladder (data/auto/megaminx-faces/subgroup_m12_45), dumped by its own code and
+  checked move by move against shared/megaminx/layout.json (the positions are the same: the engine's sticker order).
 - Curvy Copter Plus also: shape(.int8).onnx, curvy_oracle.json/.bin (the legality oracle), and the cube-shape
   stickers and turn names in solver.json.
 
 An exact table is stored as each state's distance (one byte) by the state's rank: a permutation-and-twist rank, a bit
-pattern, or, for small tables, the sorted packed keys themselves. The browser walks it by taking any move whose
+pattern, or the sorted packed keys themselves (for small tables; for a coset rung whose states hold one bulk class in
+all but k slots, ``sparse``: the k other slots and their classes). The browser walks it by taking any move whose
 child is exactly that move's cost closer. Every table is checked here by such walks; every rung's moves are checked
 against the pipeline's (the network was trained on them), and the Curvy oracle against this repository's facts.
 """
@@ -140,9 +143,40 @@ class Ranker:
             ori = self.kw["ori"][np.arange(vec.shape[1]), vec]
             k = self.kw["k"]
             return lehmer(piece) * k ** (vec.shape[1] - 1) + (ori[:, :-1] * k ** np.arange(vec.shape[1] - 1)).sum(axis=1)
-        keys = (vec.astype(np.float64) * self.kw["mult"]).sum(axis=1)
+        if self.kind == "sparse":
+            keys = sparse_keys(vec, self.kw["bulk"], self.kw["classes"], self.kw["k"])
+        else:
+            keys = (vec.astype(np.float64) * self.kw["mult"]).sum(axis=1)
         pos = np.minimum(np.searchsorted(self.kw["keys"], keys), len(self.kw["keys"]) - 1)
         return np.where(self.kw["keys"][pos] == keys, pos, -1)
+
+
+def sparse_keys(vec: np.ndarray, bulk: int, classes: int, k: int) -> np.ndarray:
+    """A coset rung's states, most slots in one bulk class: the other k slots (in slot order) and their classes,
+    as sum_i (slot_i * C + class_i) * (S * C)^i, a float64 that must be exact (< 2^53). -1 where a state has not
+    exactly k slots off the bulk class."""
+    vec = np.atleast_2d(vec).astype(np.int64)
+    n, S = vec.shape
+    base = float(S * classes)
+    out = np.full(n, -1.0)
+    off = vec != bulk
+    ok = off.sum(1) == k
+    for r in np.nonzero(ok)[0]:
+        cols = np.nonzero(off[r])[0]
+        out[r] = float(sum((c * classes + vec[r, c]) * base ** i for i, c in enumerate(cols)))
+    return out
+
+
+def sparse_ranker(goal: np.ndarray, classes: int, vecs: np.ndarray) -> Ranker:
+    counts = np.bincount(goal, minlength=classes)
+    bulk = int(counts.argmax())
+    k = len(goal) - int(counts[bulk])
+    if float(len(goal) * classes) ** k >= 2 ** 53:
+        raise ValueError("a sparse table's keys do not fit in a double")
+    keys = sparse_keys(vecs, bulk, classes, k)
+    if (keys < 0).any():
+        raise ValueError("a state of the table is off the bulk class count")
+    return Ranker("sparse", keys=np.sort(keys), bulk=bulk, classes=classes, k=k)
 
 
 def make_ranker(q: Quotient, feats, keys: np.ndarray) -> Ranker:
@@ -188,11 +222,28 @@ def make_ranker(q: Quotient, feats, keys: np.ndarray) -> Ranker:
     raise ValueError(f"no compact rank for a table of {n} states ({S} slots)")
 
 
-def check_walks(q: Quotient, ranker: Ranker, dist: np.ndarray, keys: np.ndarray, samples: int = 200) -> None:
+def unpack_sparse(keys: np.ndarray, goal: np.ndarray, classes: int) -> np.ndarray:
+    """The pipeline's sparse keys (core/quotient.py ``pack``, mode "sparse") -> feature vectors."""
+    counts = np.bincount(goal, minlength=classes)
+    bulk = int(counts.argmax())
+    k = len(goal) - int(counts[bulk])
+    b = np.uint64(len(goal) * classes)
+    out = np.full((len(keys), len(goal)), bulk, dtype=np.uint8)
+    rem = keys.astype(np.uint64).copy()
+    rows = np.arange(len(keys))
+    for _ in range(k):
+        d = (rem % b).astype(np.int64)
+        rem //= b
+        out[rows, d // classes] = (d % classes).astype(np.uint8)
+    return out
+
+
+def check_walks(q: Quotient, ranker: Ranker, dist: np.ndarray, keys: np.ndarray, vecs_all: np.ndarray | None = None,
+                samples: int = 200) -> None:
     """Walk the table from sample states as the browser will: any move whose child is exactly its cost closer."""
     rng = np.random.default_rng(0)
     pick = rng.choice(len(keys), size=min(samples, len(keys)), replace=False)
-    vecs = unpack(keys[pick], q.radix)
+    vecs = vecs_all[pick] if vecs_all is not None else unpack(keys[pick], q.radix)
     acts, slots = np.arange(q.n_actions)[:, None], np.arange(q.n_slots)[None, :]
     for v in vecs:
         cur = v.astype(np.uint8)[None]
@@ -389,8 +440,146 @@ def check_oracle(header: dict, facts: dict, src: Path) -> None:
     print(f"  oracle: {len(states)} test states agree with this repository's facts", flush=True)
 
 
+# ------------------------------------------------------------------------------------------ Megaminx
+
+#: The Megaminx's ladder: Cube_Solving_Pipeline's subgroup ladder (an exact coset table, then three learned rungs whose
+#: Q-and-V networks are data/qrung/megaminx/onnx). Search settings as the pipeline's CPU int8 evaluation
+#: (ladder_q_cpu_int8.json: 100/100 solved, 115 moves, 1.8 s).
+MEGAMINX = {"ladder": "data/auto/megaminx-faces/subgroup_m12_45", "qdir": "megaminx", "suffix": "_256_ft",
+            "search": {"width": 1024, "rerank": 4, "weight": 0.3, "recheck": None}}
+
+_MEGAMINX_DUMP = r'''
+import json, sys
+import numpy as np
+sys.path.insert(0, '.')
+from scripts.train_rung_q import load_ladder
+from core.harvest import WordAlgebra
+_e, puzzle, ladder = load_ladder(sys.argv[1], 'learned', 7)
+model, st = ladder.model, ladder.structure
+alg = WordAlgebra(model)
+arr = {"idx": puzzle.idx, "add": puzzle.add, "gens": np.asarray(model.gens)}
+head = {"names": list(puzzle.move_names), "modulus": np.asarray(puzzle.modulus).tolist(), "goal": np.asarray(puzzle.goal).tolist(),
+        "inverse": [int(x) for x in puzzle.inverse], "cost": None if puzzle.cost is None else [int(x) for x in puzzle.cost],
+        "n": int(model.n), "coord": np.asarray(model.coord).tolist(), "residue": np.asarray(model.residue).tolist(),
+        "counter": (np.asarray(model.count)[np.asarray(model.coord)] > 1).astype(int).tolist(),
+        "algebra": {"inverse": alg.inverse, "order": [int(x) for x in alg.order], "base": alg.base, "sign": alg.sign,
+                    "commutes": [[int(x) for x in r] for r in alg.commutes]},
+        "decode": [{"pieces": np.asarray(o.pieces).tolist(),
+                    "slots": [[[list(map(int, k)), np.asarray(o.arrangement[b, c]).tolist()] for k, c in o.decode_keys[b].items()]
+                              for b in range(len(o.pieces))]} for o in st.orbits],
+        "rungs": []}
+for i, r in enumerate(ladder.rungs):
+    q = r.quotient
+    feats = q.features
+    arr[f"r{i}.src"], arr[f"r{i}.lut"] = q.src, q._lut_u8
+    arr[f"r{i}.first"] = np.concatenate([np.asarray(f.orbit.pieces)[:, 0] for f in feats])
+    arr[f"r{i}.cls"] = np.concatenate([np.asarray(f.table) for f in feats])
+    arr[f"r{i}.radix"] = q.radix
+    head["rungs"].append({"name": r.spec.name, "mode": r.spec.mode, "S": int(q.n_slots), "C": int(q.n_classes), "A": int(q.n_actions),
+                          "goal": q.goal.tolist(), "costs": [int(c) for c in q.costs], "words": [list(map(int, w)) for w in q.actions.words]})
+np.savez(sys.argv[2] + ".npz", **arr)
+open(sys.argv[2] + ".json", "w").write(json.dumps(head))
+print("dumped", len(head["rungs"]), "rungs")
+'''
+
+
+class _Q:
+    """A rung's moves as the table tools here want them (make_ranker, check_walks)."""
+
+    def __init__(self, r: dict, z) -> None:
+        self.n_slots, self.n_classes, self.n_actions = r["S"], r["C"], r["A"]
+        self.goal = np.array(r["goal"], dtype=np.uint8)
+        self.costs = np.array(r["costs"], dtype=np.int64)
+        self.src = z["src"]
+        self.lut_u8 = z["lut"]
+        self.radix = z["radix"].astype(np.int64)
+
+
+def megaminx(out: Path, blobs: Blobs, pipeline: Path, ref: dict | None) -> dict:
+    """The pipeline's own ladder, dumped by its code (read-only) and checked here: every move against this
+    repository's layout (shared/megaminx/layout.json), the learned rungs against the networks' exports, the table by
+    walks."""
+    import os
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        stem = str(Path(tmp) / "megaminx")
+        env = {**os.environ, "CUDA_VISIBLE_DEVICES": "-1"}
+        subprocess.run([sys.executable, "-c", _MEGAMINX_DUMP, MEGAMINX["ladder"], stem], cwd=pipeline, env=env, check=True)
+        d = json.loads(Path(stem + ".json").read_text())
+        with np.load(stem + ".npz") as zz:
+            z = {k: zz[k] for k in zz.files}
+    # The solver's positions are this repository's (both are the engine's sticker order): its moves must be ours.
+    lay = json.loads((SHARED / "megaminx" / "layout.json").read_text())
+    names = [m["name"] for m in lay["moves"]]
+    if d["names"] != names:
+        raise AssertionError(f"the solver's moves {d['names']} are not the layout's {names}")
+    goal = np.array(d["goal"])
+    if not np.array_equal(goal, [p["face"] for p in lay["positions"]]):
+        raise AssertionError("the solver's solved state differs from the layout's")
+    idx, add = z["idx"], z["add"]
+    for m, mv in enumerate(lay["moves"]):
+        # next[i] = s[idx[m, i]]: the sticker at idx[m, i] moves to i, so perm[idx[m, i]] = i
+        perm = np.array(mv["perm"])
+        if (add[m] != 0).any() or not np.array_equal(perm[idx[m]], np.arange(len(perm))):
+            raise AssertionError(f"move {mv['name']} differs between the solver and the layout")
+    head = {
+        "puzzle": {"names": d["names"], "idx": blobs.add("megaminx.idx", idx, "int16"), "add": blobs.add("megaminx.add", add, "int16"),
+                   "modulus": d["modulus"], "goal": d["goal"], "inverse": d["inverse"], "cost": d["cost"]},
+        "model": {"n": d["n"], "gens": blobs.add("megaminx.gens", z["gens"], "int16"), "coord": d["coord"], "residue": d["residue"],
+                  "counter": d["counter"]},
+        "algebra": d["algebra"],
+        "decode": d["decode"],
+        "rungs": [],
+    }
+    onnx_dir = pipeline / "data" / "qrung" / MEGAMINX["qdir"] / "onnx"
+    folder = pipeline / MEGAMINX["ladder"] / "rungs"
+    for i, r in enumerate(d["rungs"]):
+        name = r["name"]
+        rz = {k.split(".", 1)[1]: v for k, v in z.items() if k.startswith(f"r{i}.")}
+        rung = {"name": name, "mode": "table" if r["mode"] == "table" else "q", "S": r["S"], "C": r["C"], "A": r["A"], "goal": r["goal"],
+                "costs": r["costs"], "words": r["words"],
+                "src": blobs.add(f"megaminx.{name}.src", rz["src"], "int16"), "lut": blobs.add(f"megaminx.{name}.lut", rz["lut"], "uint8"),
+                "first": rz["first"].tolist(), "cls": blobs.add(f"megaminx.{name}.cls", rz["cls"], "int16")}
+        q = _Q(r, rz)
+        if rung["mode"] == "table":
+            with np.load(folder / f"rung{i:02d}_{name}.npz") as t:
+                keys, dist = t["keys"], t["dist"]
+                if not bool(t["complete"]):
+                    raise AssertionError(f"megaminx rung {name}: its table is not complete")
+            if dist.max() > 254:
+                raise AssertionError(f"megaminx rung {name}: distances over 254")
+            vecs = unpack_sparse(keys, q.goal, q.n_classes)
+            ranker = sparse_ranker(q.goal, q.n_classes, vecs)
+            by_rank = np.full(len(keys), 255, dtype=np.uint8)
+            rk = ranker.rank(vecs)
+            if (rk < 0).any() or len(np.unique(rk)) != len(keys):
+                raise AssertionError(f"megaminx rung {name}: the table's states do not rank one to one")
+            by_rank[rk] = dist
+            check_walks(q, ranker, by_rank, keys, vecs)
+            t = {"rank": ranker.kind, "states": int(len(keys)), "dist": blobs.add(f"megaminx.{name}.dist", by_rank, "uint8")}
+            t["keys"] = blobs.add(f"megaminx.{name}.keys", ranker.kw["keys"], "float64")
+            t.update(bulk=ranker.kw["bulk"], k=ranker.kw["k"])
+            rung["table"] = t
+        else:
+            src_stem = name + MEGAMINX["suffix"]
+            meta = json.loads((onnx_dir / f"{src_stem}.rung.json").read_text())
+            if (meta["goal"] != r["goal"] or meta["src"] != rz["src"].tolist() or meta["lut"] != rz["lut"].tolist()
+                    or meta["words"] != r["words"] or meta["n_slots"] != r["S"] or meta["n_actions"] != r["A"]):
+                raise AssertionError(f"megaminx rung {name}: {src_stem}.rung.json differs from the ladder's rung")
+            files = {}
+            for kind, suffix in (("fp32", ".onnx"), ("int8", ".int8.onnx")):
+                shutil.copyfile(onnx_dir / f"{src_stem}{suffix}", out / f"{name}{suffix}")
+                files[kind] = f"{name}{suffix}"
+            rung["q"] = {"onnx": files, "source": f"{MEGAMINX['qdir']}/{src_stem}", **MEGAMINX["search"]}
+        head["rungs"].append(rung)
+        print(f"  rung {name}: {rung['mode']}, {r['S']} slots x {r['C']} classes, {r['A']} moves"
+              + (f", {rung['table']['states']} states ({rung['table']['rank']})" if rung["mode"] == "table" else f", {rung['q']['source']}"), flush=True)
+    return {"ladder": head}
+
+
 PUZZLES = {"maltese": ("maltese-gear-cube", maltese), "tangram": ("tangram-cube-extreme", tangram),
-           "curvy": ("curvy-copter-plus", curvy)}
+           "curvy": ("curvy-copter-plus", curvy), "megaminx": ("megaminx", megaminx)}
 
 
 def pipeline_reference(pipeline: Path) -> dict:
@@ -426,8 +615,10 @@ def main() -> None:
     args = ap.parse_args()
     pipeline = Path(args.pipeline).resolve()
     print("reading the pipeline's rungs...", flush=True)
-    ref = json.loads(Path(args.reference).read_text()) if args.reference else pipeline_reference(pipeline)
-    for key in args.puzzle or list(PUZZLES):
+    keys = args.puzzle or list(PUZZLES)
+    needs_ref = any(k in PIPELINE_NAMES for k in keys)
+    ref = (json.loads(Path(args.reference).read_text()) if args.reference else pipeline_reference(pipeline)) if needs_ref else None
+    for key in keys:
         pid, fn = PUZZLES[key]
         out = args.out / pid
         out.mkdir(parents=True, exist_ok=True)

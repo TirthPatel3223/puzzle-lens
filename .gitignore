@@ -17,3 +17,7 @@ data/
 # personal photos never go in the repo
 *.heic
 *.HEIC
+
+# What tools/export_onnx.py and tools/export_solver.py make (the Megaminx solver is read from web/public/solver/megaminx)
+web/public/models/
+web/public/solver/

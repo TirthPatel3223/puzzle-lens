@@ -10,7 +10,11 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import torchvision
+
+try:
+    import torchvision
+except Exception:          # torchvision's compiled part may be blocked or missing: the plain ResNet below has the same weights
+    torchvision = None
 
 from scanner.common import checkpoints_dir
 
@@ -21,8 +25,42 @@ EMPTY, HIDDEN = 6, 7
 
 # ------------------------------------------------------------------------------------------ networks
 
-def resnet18() -> torchvision.models.ResNet:
-    return torchvision.models.resnet18(weights=None)
+class _Block(nn.Module):
+    """torchvision's BasicBlock, with the same parameter names."""
+
+    def __init__(self, cin: int, cout: int, stride: int) -> None:
+        super().__init__()
+        self.conv1 = nn.Conv2d(cin, cout, 3, stride, 1, bias=False)
+        self.bn1 = nn.BatchNorm2d(cout)
+        self.relu = nn.ReLU(inplace=True)
+        self.conv2 = nn.Conv2d(cout, cout, 3, 1, 1, bias=False)
+        self.bn2 = nn.BatchNorm2d(cout)
+        self.downsample = (nn.Sequential(nn.Conv2d(cin, cout, 1, stride, bias=False), nn.BatchNorm2d(cout))
+                           if stride != 1 or cin != cout else None)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        idt = x if self.downsample is None else self.downsample(x)
+        return self.relu(self.bn2(self.conv2(self.relu(self.bn1(self.conv1(x))))) + idt)
+
+
+class PlainResNet18(nn.Module):
+    """ResNet-18 in plain PyTorch, parameter for parameter torchvision's: used where torchvision cannot be imported."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.conv1 = nn.Conv2d(3, 64, 7, 2, 3, bias=False)
+        self.bn1 = nn.BatchNorm2d(64)
+        self.relu = nn.ReLU(inplace=True)
+        self.maxpool = nn.MaxPool2d(3, 2, 1)
+        layers, cin = [], 64
+        for cout, stride in ((64, 1), (128, 2), (256, 2), (512, 2)):
+            layers.append(nn.Sequential(_Block(cin, cout, stride), _Block(cout, cout, 1)))
+            cin = cout
+        self.layer1, self.layer2, self.layer3, self.layer4 = layers
+
+
+def resnet18() -> nn.Module:
+    return torchvision.models.resnet18(weights=None) if torchvision is not None else PlainResNet18()
 
 
 class Normalise(nn.Module):
@@ -94,7 +132,7 @@ class PositionReader(nn.Module):
     """Crops of a face's positions (B, n, 3, S, S) and the face (B, 3, C, C) -> (B, n, 8) logits. One ResNet-18 trunk
     reads every crop; a learned vector per face position tells the head which position it is looking at."""
 
-    def __init__(self, positions: int, context: int = 64, embed: int = 32, hidden: int = 384, squeeze: int = 64) -> None:
+    def __init__(self, positions: int, context: int = 64, embed: int = 32, hidden: int = 384, squeeze: int = 64, classes: int = N_CLASSES) -> None:
         super().__init__()
         r = resnet18()
         self.norm = Normalise()
@@ -104,7 +142,7 @@ class PositionReader(nn.Module):
         self.context = Context(context)
         self.position = nn.Embedding(positions, embed)
         self.head = nn.Sequential(nn.Linear(squeeze * 16 + context + embed, hidden), nn.ReLU(inplace=True), nn.Dropout(0.1),
-                                  nn.Linear(hidden, N_CLASSES))
+                                  nn.Linear(hidden, classes))
         self.register_buffer("temperature", torch.ones(1))
 
     def forward(self, crops: torch.Tensor, context: torch.Tensor, which: torch.Tensor | None = None) -> torch.Tensor:

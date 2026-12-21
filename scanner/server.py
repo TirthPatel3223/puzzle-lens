@@ -5,7 +5,7 @@
     POST .../solver/load, vision/load   start loading in the background
     POST .../vision/locate           a photo -> the face's keypoints (fractions of the picture) (+ preview)
     POST .../vision/check            a live webcam frame -> keypoints and a quick reading (nothing is kept)
-    POST .../vision/scan             six photos, any order and any way up -> the decoded state and colour layout
+    POST .../vision/scan             six photos (Megaminx twelve), any order and any way up -> the decoded state and colour layout
     POST .../decode                  a hand-edited state -> legal or what is wrong
     POST .../solve                   a state -> a verified solution
     plus each puzzle's own (``Puzzle.extra``): Maltese /from-array, Tangram /from-moves, Curvy /from-poses and /check
@@ -34,6 +34,8 @@ class Puzzle:
     """One puzzle's server side. Subclasses set id, key, title, layout, solver, and the methods below."""
     id = key = title = ""
     extra: dict[str, Callable[[dict], dict]] = {}
+    #: photos in a scan (one per face) and keypoints per photo
+    photos, keypoints = 6, 4
 
     def __init__(self, layout, solver, vision_factory: Callable) -> None:
         self.layout, self.solver = layout, solver
@@ -102,26 +104,28 @@ def router(p: Puzzle) -> APIRouter:
 
     @r.post("/vision/scan")
     def scan(photos: list[UploadFile] = File(...), quads: str | None = Form(default=None), colours: str | None = Form(default=None)) -> dict:
-        """Six photos, one of each face. ``quads``: optional JSON, per photo its keypoints as fractions (or null to
-        have them found). ``colours``: optional JSON, the cube's colour layout when the person chose one."""
-        if len(photos) != 6:
-            raise HTTPException(422, f"A scan is six photos, one of each face; got {len(photos)}.")
+        """One photo of each face (six; the Megaminx twelve). ``quads``: optional JSON, per photo its keypoints as
+        fractions (or null to have them found). ``colours``: optional JSON, the cube's colour layout when the person
+        chose one."""
+        n = p.photos
+        if len(photos) != n:
+            raise HTTPException(422, f"A scan is {n} photos, one of each face; got {len(photos)}.")
         images = [read_photo(f.file.read()) for f in photos]
         names = [f.filename or f"photo {i + 1}" for i, f in enumerate(photos)]
         try:
-            given = json.loads(quads) if quads else [None] * 6
+            given = json.loads(quads) if quads else [None] * n
             forced = p.colours(json.loads(colours)) if colours else None
-            if len(given) != 6:
+            if len(given) != n:
                 raise ValueError
         except ValueError as err:
-            raise HTTPException(422, "quads must be a JSON list of six entries, colours a JSON list of six colours") from err
+            raise HTTPException(422, f"quads must be a JSON list of {n} entries, colours a JSON list of the colours") from err
         v = lazy.get()
         t0 = time.time()
         with lazy.lock:
             px, confidence = [], []
             for image, q in zip(images, given):
                 h, w = image.shape[:2]
-                quad, c = v.locate(image) if q is None else (np.asarray(q, dtype=np.float64).reshape(4, 2) * np.array([w, h]), 1.0)
+                quad, c = v.locate(image) if q is None else (np.asarray(q, dtype=np.float64).reshape(p.keypoints, 2) * np.array([w, h]), 1.0)
                 px.append(quad)
                 confidence.append(c)
             out = p.scan(v, images, names, px, confidence, forced)
@@ -157,10 +161,11 @@ def router(p: Puzzle) -> APIRouter:
 def create_app(puzzles: list[Puzzle] | None = None) -> FastAPI:
     from scanner.curvy import CurvyPuzzle
     from scanner.maltese import MaltesePuzzle
+    from scanner.megaminx import MegaminxPuzzle
     from scanner.tangram import TangramPuzzle
 
     app = FastAPI(title="Puzzle Lens", version=__version__)
-    puzzles = puzzles or [MaltesePuzzle(), TangramPuzzle(), CurvyPuzzle()]
+    puzzles = puzzles or [MaltesePuzzle(), TangramPuzzle(), CurvyPuzzle(), MegaminxPuzzle()]
     app.state.puzzles = {p.id: p for p in puzzles}
 
     @app.get("/api/health")

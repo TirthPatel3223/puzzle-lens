@@ -83,7 +83,8 @@ function decoded(d: MegaminxDecode): Decoded {
 
 const decode = async (values: readonly number[]) => decoded(await api.post<MegaminxDecode>('decode', { observation: values }));
 
-const faceWords = (f: number) => `the ${palette.nameOf(f)} face (${FACE_NAMES[f]})`;
+// in the model's colours: the page says them in the puzzle's (Palette.say)
+const faceWords = (f: number) => `the ${NAMES[f]} face (${FACE_NAMES[f]})`;
 const describe = (face: number, k: number) =>
   `Turn ${faceWords(face)} ${Math.abs(k) === 1 ? 'one fifth (72°)' : 'two fifths (144°)'} ${k > 0 ? 'clockwise' : 'counterclockwise'}, looking at it`;
 const token = (face: number, k: number) => FACE_NAMES[face] + (Math.abs(k) === 2 ? '2' : '') + (k < 0 ? "'" : '');
